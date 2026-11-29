@@ -32,5 +32,7 @@ StartupEvents.registry('item', event => {
     .armor(-1)
     .armorToughness(-0.5)
     .hideAttribute()
+    .holdTooltip('shift', '详情', '第一行', '第二行')
+    .holdTooltip('key.keyboard.g', $SmokeComponent.literal('效果'), $SmokeComponent.literal('额外说明'))
     .component($SmokeDataComponents.LORE, new $SmokeItemLore(lore))
 })

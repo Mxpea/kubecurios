@@ -35,6 +35,7 @@ StartupEvents.registry('item', event => {
 | `.incomingDamageTypePercent(typeOrTag, percent)` | 只调整匹配指定伤害类型或标签的受伤数值。 |
 | `.armor(amount)` / `.armorToughness(amount)` | 按点数增减护甲或护甲韧性。 |
 | `.hideAttribute()` | 隐藏自动生成的战斗和 Curios 属性提示。手写提示仍显示。 |
+| `.holdTooltip(key, title, ...lines)` | 悬停时按住指定键展开一组说明。可以为同一件物品配置多组。 |
 | `.script(id)` | 为饰品绑定一个在启动脚本顶层注册的命名效果。 |
 | `.onEquip(callback)` | 注册服务端功能槽的装备回调。 |
 | `.onUnequip(callback)` | 注册服务端功能槽的卸下回调。 |
@@ -117,6 +118,22 @@ StartupEvents.registry('item', event => {
 ### 自动工具提示
 
 受伤减免和输出提升显示为蓝色，受伤提升和输出降低显示为红色。例如 `.incomingDamagePercent(10)` 显示红色的「受到的伤害提升10%」，`-10` 显示蓝色的「受到的伤害减免10%」。护甲和韧性通过 Curios 的常规属性提示显示。调用 `.hideAttribute()` 会隐藏这些自动属性行，手写的 `.tooltip(...)`、物品描述和实际效果都保留。命令效果的说明可以通过手写提示提供。
+
+### 按键展开工具提示
+
+在饰品 Builder 上用 `.holdTooltip(key, title, ...lines)` 添加说明。`title` 是折叠时显示在「按住 … 查看」后面的文字，后续参数是展开后的正文，每个参数一行。两者都接受字符串和带颜色或翻译的文本组件。
+
+```js
+event.create('kubejs:twisted_ring', 'kubecurios:curio')
+  .slot('ward_ring')
+  .holdTooltip('shift', '详情', '受到攻击时可触发护盾。', '冷却时间为 10 秒。')
+  .holdTooltip('ctrl', '消耗', '每次触发消耗 1 点耐久。')
+  .holdTooltip('g', '材料', '用紫水晶与铜合成。')
+```
+
+- `shift`、`ctrl`、`alt` 的左右键均可。普通按键可写 `g`、`f8` 或完整名 `key.keyboard.g`。可用 `key.mouse.middle`、`key.mouse.4` 等鼠标键。未识别的键会在客户端日志中记录并跳过该组。
+- 悬停时按住对应键即可展开，松开即收起。可以同时展开多组。按键采用单键检测，界面的原有快捷键同时有效。
+- 普通工具提示照常显示。`.hideAttribute()` 只影响自动属性行，按键分组依然显示。展开内容是说明文字，实际效果仍由对应的 Builder 或命名脚本配置。
 
 ## 敌对怪物察觉距离
 

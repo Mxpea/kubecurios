@@ -6,6 +6,7 @@ import java.util.EnumMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.Consumer;
@@ -32,6 +33,7 @@ import top.theillusivec4.curios.api.type.capability.ICurioItem;
 public final class CurioBuilder extends ItemBuilder {
     private final Set<String> slots = new LinkedHashSet<>();
     private final List<AttributeSpec> attributes = new ArrayList<>();
+    private final List<HeldTooltip> heldTooltips = new ArrayList<>();
     private final Map<EquipmentSlot, CurioArmorAppearance> armorAppearances = new EnumMap<>(EquipmentSlot.class);
     private @Nullable CurioItemAppearance itemAppearance;
     private Consumer<EquipContext> equipCallback;
@@ -84,6 +86,15 @@ public final class CurioBuilder extends ItemBuilder {
 
     public CurioBuilder itemAppearance(String anchor, double x, double y, double z, double scale) {
         itemAppearance = CurioItemAppearance.parse(anchor, x, y, z, scale);
+        return this;
+    }
+
+    public CurioBuilder holdTooltip(String key, Component title, Component... lines) {
+        String normalized = key.strip().toLowerCase(Locale.ROOT);
+        if (normalized.isEmpty() || lines.length == 0) {
+            throw new IllegalArgumentException("Curio holdTooltip requires a key and at least one detail line for " + id);
+        }
+        heldTooltips.add(new HeldTooltip(normalized, title, List.of(lines)));
         return this;
     }
 
@@ -284,12 +295,15 @@ public final class CurioBuilder extends ItemBuilder {
         }
         Item item = new ScriptedCurioItem(properties, equipCallback, unequipCallback, combatEffects, List.copyOf(tooltips),
                 hideAttributes, Set.copyOf(slots), script, Map.copyOf(armorAppearances), itemAppearance,
-                hostileDetectionRangePercent, activeSkill, new CurioAggro.Rules(provokeRadius, Set.copyOf(ignoredHostileMobs)));
+                hostileDetectionRangePercent, activeSkill, new CurioAggro.Rules(provokeRadius, Set.copyOf(ignoredHostileMobs)),
+                List.copyOf(heldTooltips));
         slots.forEach(slot -> CurioSlotWhitelist.allow(slot, id));
         return item;
     }
 
     private record AttributeSpec(Identifier id, double amount, AttributeModifier.Operation operation) {}
+
+    record HeldTooltip(String key, Component title, List<Component> lines) {}
 
     /** Java-owned item ID and slot data; scripts do not have to inspect ItemStack wrappers. */
     public record EquipContext(LivingEntity entity, String slot, int index, String itemId) {}
@@ -307,13 +321,15 @@ public final class CurioBuilder extends ItemBuilder {
         private final double hostileDetectionRangePercent;
         private final @Nullable CurioActiveSkill activeSkill;
         private final CurioAggro.Rules aggroRules;
+        private final List<HeldTooltip> heldTooltips;
 
         private ScriptedCurioItem(Properties properties, Consumer<EquipContext> equipCallback,
                                   Consumer<EquipContext> unequipCallback, @Nullable CurioCombatEffects combatEffects,
                                   List<Component> combatTooltips, boolean hideAttributes, Set<String> slots,
                                   @Nullable CurioScripts.Definition script, Map<EquipmentSlot, CurioArmorAppearance> armorAppearances,
                                   @Nullable CurioItemAppearance itemAppearance, double hostileDetectionRangePercent,
-                                  @Nullable CurioActiveSkill activeSkill, CurioAggro.Rules aggroRules) {
+                                  @Nullable CurioActiveSkill activeSkill, CurioAggro.Rules aggroRules,
+                                  List<HeldTooltip> heldTooltips) {
             super(properties);
             this.equipCallback = equipCallback;
             this.unequipCallback = unequipCallback;
@@ -327,6 +343,11 @@ public final class CurioBuilder extends ItemBuilder {
             this.hostileDetectionRangePercent = hostileDetectionRangePercent;
             this.activeSkill = activeSkill;
             this.aggroRules = aggroRules;
+            this.heldTooltips = heldTooltips;
+        }
+
+        List<HeldTooltip> heldTooltips() {
+            return heldTooltips;
         }
 
         @Override
