@@ -31,7 +31,7 @@ kjs/
 - 将 `kjs/kubejs/` 合并到目标实例的 `kubejs/`，联机同步启动脚本和客户端所需资源；将 `kjs/datapacks/` 下每个包目录装入目标世界的 `datapacks/`，保证 `pack.mcmeta` 直接在包目录里。专用服通常为 `<level-name>/datapacks/`，单人世界为 `saves/<世界>/datapacks/`。有同名文件先确认合并方式，勿覆盖原配置。不要把整个 `kjs/` 当成一个数据包，也不要把测试存档或模组 JAR 打入脚本交付。
 - 注册集中在 `StartupEvents.registry('item', ...)`。命名效果定义必须在 `startup_scripts` 文件**顶层**，不是注册事件内部、`server_scripts` 或 `client_scripts`。物理文件名只用于维护，`.script(...)` 按完整 ID 查找，不按文件路径解析，也不需要人为加 `00`/`zz` 排序；同一物品只绑定一个效果，多个物品可以引用同一效果。无自定义命名效果时不造空定义。
 
-### 最小配对示例（26.1.2 基线）
+### 最小配对示例（Minecraft 26.1.2、KubeCurios 1.2.1）
 
 `kubejs/startup_scripts/moonforge.js`：
 
@@ -59,11 +59,29 @@ CurioScripts.define('moonforge:ward_ring', {
 
 示例需要 `kubejs/assets/moonforge/textures/item/ward_ring.png`，以及已定义、分配到目标实体且启用 `kubecurios:whitelist` 的 `moonforge_ring`。它是每 20 个实体 tick 请求扣 1 点耐久的写法，不是按攻击扣损。
 
+## 主动技能、察觉与仇恨（1.2.1）
+
+- **主动技能**在 `.script('<project>:<effect>')` 对应的 `CurioScripts.define(...)` 中写 `onActivate(ctx)`。玩家按默认 **V** 键，服务端检查已启用的功能格。同款物品每次按键最多激活一次，不同物品独立结算。`.activeSkillCooldown(200)` 是 200 tick，只有 `onActivate` 且省略设置时为 20 tick。若同时配置 `.onActiveCommand(command, ticks)`，命令先执行，两者共用冷却，使用最后一次设置的冷却值。
+- **冷却显示**复用原版遮罩，同款物品在 Curios 槽位和普通物品栏共享进度。摘戴不清除技能冷却，重连同步剩余时间。原版右键使用冷却独立结算。用真实客户端确认遮罩和进度，步骤见[联机验证](playtest.md#测什么怎么测)。
+- **察觉距离**用 `.hostileDetectionRangePercent(-40)` 将敌对怪物察觉佩戴玩家所用的原版可见度乘以 `0.6`。正值增大，保留潜行、隐身等原版修正。同款只算一次，不同物品的倍率相乘。测试使用基于原版可见度判定的怪物。
+- **持续仇恨**用 `.provokeNeutralMobs(12)` 激怒实际距离内可攻击佩戴者的原版 `NeutralMob`。半径为 `0–128` 格，`0` 关闭，每 10 个佩戴者 tick 扫描一次。多件取最大半径，跳过驯服和已有其他攻击目标的生物。离开范围或卸下后停止施加，已有怒气由原版 AI 处理。用 `.ignoreHostileMob('minecraft:zombie')` 或 `.ignoreHostileMob('#minecraft:skeletons')` 过滤指定类型的主动寻敌，可重复配置。过滤覆盖使用原版可见度战斗判定的敌对 AI，已有仇恨、反击及显式设定的目标仍可生效。这些被动效果读取启用的功能格。
+- **一次性改目标**用 `CuriosUtils.setAggro(mob, target)`、`CuriosUtils.clearAggro(mob, target)`，或者在有效命名回调中用 `ctx` 的同名方法。传入生物和目标实体，在服务端主线程、同一维度调用。成功设置或清除匹配的目标或怒气时返回 `true`。清除后仍可重新寻敌。
+
+[KubeCurios 脚本 API](https://github.com/Mxpea/kubecurios/blob/master/docs/wiki/Scripting-API.md)
+
+## 外观资产格式
+
+- **盔甲式 `.armorAppearance(part, equipmentAssetId)`** 使用原版盔甲几何和 UV。交付 `equipment/<id>.json` 和 `textures/entity/equipment/<layer>/<id>.png`，按目标部位和实体提供 JSON 引用的层。参数传装备资源 ID。复用现有装备资源时确认其 ID 即可。
+- **挂件式 `.itemAppearance(...)`** 通过 Curios 渲染层使用饰品的普通物品模型，以 `fixed` 显示上下文挂到人形骨骼。自定义立体挂件可交付 Blockbench 导出的 **Java Block/Item JSON** 和 PNG，放进 `models/item/` 与 `textures/`。核对 `items/<id>.json` 到模型、贴图的引用，包括 KubeJS 生成的物品定义。需要背包图标和佩戴模型分别显示时，可由物品定义按 `display_context` 为 `fixed` 选模型，同时检查物品展示框等使用相同上下文的场景。
+- `.bbmodel`、`.blend`、`.glb`／`.gltf`、GeckoLib `.geo.json` 均不能直接交给这两个接口。若用户提供的是编辑源文件，确认由谁导出上述游戏资源。OBJ 需经 NeoForge 的物品模型加载器及物品定义引用，佩戴效果目前未实测，按当前目标版本验证后再承诺。
+- 文件放在 `kubejs/assets/<namespace>/`，贴图引用核对大小写，`.texture('moonforge:item/ward_ring')` 省略扩展名。两种佩戴外观仅影响人形第三人称显示。Builder 和命名效果改动需重启，单改客户端资源可重载资源。
+
+[KubeCurios 佩戴外观 Wiki](https://github.com/Mxpea/kubecurios/blob/master/docs/wiki/Wearable-Appearance.md)
+
 ## 容易出错的边界
 
 - **槽位**：`.slot(...)` 为新饰品加入白名单，`CuriosWhitelist.allow(slot, itemId)` 只给已有物品装备资格。槽位定义、实体分配和验证器是三个不同条件。26.1.2 不用 `ServerEvents.tags` 创建新标签来绑定槽位；按 `examples/attribute-smoke/datapack/pack.mcmeta` 复核数据包格式（基线 `min_format: 101`、`max_format: [101, 1]`），按 Wiki 选 `curios/slots` 与 `curios/entities` 配置。扩展已有槽时按需保留 `curios:tag`，不随意 `replace: true`。其他用途的标签（如套装判断）可用已有或实际加载的数据包标签，注意基线使用 `data/<namespace>/tags/item/`。
 - **脚本时机**：Java 的 `ICurioItem.curioTick(...)` 不是公开的 `CurioScripts.define` 回调；普通 `ServerEvents.tick` 也不是饰品回调。基线中 `onTick` 每 20 个实体 tick、`equipmentModifiers` 每 5 个实体 tick；`onHit` 只在归属于佩戴者的攻击使另一生物实际失去生命后触发，含致命命中和有归属的投射物。周期扣损在 `onTick` 返回 `CurioEffects.damageDurability(...)`，命中扣损才写 `onHit`；读累计时间或 `.maxDamage(...)` 不会自动扣损。功能格、来源格、创造模式、耐久附魔和只扣吸收生命都要考虑。
 - **累计时长**：`ctx.equippedTicks()` 按佩戴者和物品 ID 累计，不是该次佩戴的秒表。最后一件卸下、停用或破碎后暂停；重戴同款续算，多件不重计，离线不计。需「本次佩戴时长」或「每枚物品独立计时」时先明确需求，不把累计 API 当成这两种语义。
 - **Rhino 与单位**：完整物品 ID 用 `ctx.itemId()` 或 `CuriosUtils.itemId(stack)`，不要用 `stack.id`。基线属性示例为 `minecraft:max_health`、`add_value`；内置伤害百分数 `15`、脚本倍率 `1.15`、属性乘数增量 `0.15` 不可混用。命令的执行者、位置、概率、冷却与返回值依 API 核对；`commandResult` 可返回 `0` 或负数，用 `!== null` 判定有值。不要为改固定数值引入重复的全局 tick 轮询。
-- **资源**：资源根是 `kubejs/assets/<namespace>/`，不要再套一层 `assets/`。确认贴图扩展名、大小写及引用（如 `.texture('moonforge:item/ward_ring')` 不带 `.png`）。提供自定义本体模型时，要核对目标版本的客户端 item 定义（如 `items/<id>.json`）、`models/item/`、贴图和 KubeJS 生成结果的引用关系，不能只放一个模型文件就宣称已绑定。盔甲式外观引用装备资源 ID（`equipment/<id>.json` 及对应 `textures/entity/equipment/` 层贴图），不是盔甲物品 ID；挂件式外观用 `.itemAppearance(...)` 复用该饰品自己的物品模型，可调骨骼挂点、位置、比例与模型的 `fixed` 变换，不是任意独立几何模型加载器。只影响人形第三人称外观，不提供护甲或占盔甲格。重启应用 Builder 和命名效果改动；仅改客户端资源时可重载资源。
 - **配方**：普通配方放在 `server_scripts` 的 `ServerEvents.recipes` 中，或使用用户确认的已支持数据包格式。实际检查输入、输出、标签、配方序列化器及机器条件；模组制定的 `event.custom(...)` JSON 从该版模组的示例／实际配方核对，不把其他 MC 版本的 `result`、数量、组件字段机械移植。列出定义物品、标签、机器或序列化器的模组及其传递前置，测试使用真实依赖，不拿替身物品或原版工作台代替依赖配方。缺必需依赖或找不到准确 ID 就说明阻塞。
