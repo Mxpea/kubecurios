@@ -166,6 +166,43 @@ StartupEvents.registry('item', event => {
 
 `mob` 是要修改的生物，`target` 是目标实体。调用须在服务端主线程，且两者处于同一维度。`setAggro` 在目标设置成功时返回 `true`。`clearAggro` 在清除至少一项匹配的目标或怒气状态时返回 `true`，对其他实体的仇恨会保留。清除后，生物仍可通过正常寻敌重新选中该目标。向回调方法传入空目标、在回调结束后调用或跨维度调用都会返回 `false`。
 
+## 单玩家生物描边
+
+KubeCurios 1.2.3 支持仅让指定玩家看见某个生物的彩色描边。它不设置原版发光标记、药水或队伍；若目标本来就在发光，仅指定观察者的描边颜色会被覆盖，清除后恢复原版颜色。目标必须是同维度的存活生物（包含其他玩家）；要给自己描边，需显式把自己指定为目标。观察者必须已经在客户端追踪该实体，描边不会为其额外加载区块或实体。
+
+在服务端事件或饰品的服务端回调中使用：
+
+| 接口 | 行为 |
+|---|---|
+| `CuriosUtils.setEntityGlow(viewer, target, rgbColor, durationTicks[, sourceKey])` | 给一名玩家设置指定生物的描边。颜色传 `0xRRGGBB`，例如红色 `0xff0000`；`durationTicks <= 0` 不自动按时间到期。设置成功返回 `true`。 |
+| `CuriosUtils.clearEntityGlow(viewer, target[, sourceKey])` | 清除同一观察者、同一目标和同一来源的描边。未传 `sourceKey` 只清默认来源。实际删除返回 `true`。 |
+| `CuriosUtils.clearAllEntityGlow(viewer)` | 清除该观察者的全部自定义描边，包括其他来源和饰品扫描。持续扫描的脚本可在下一次扫描时重新注册。实际删除返回 `true`。 |
+| `ctx.glowNearbyHostiles(radius, rgbColor)` | 在当前饰品回调里，按实际距离扫描佩戴者周围的原版 `Enemy` 类型，返回成功标记的目标数量。半径大于 `0`、至多 `128` 格。只支持服务端玩家佩戴者。 |
+
+多个脚本给同一个目标描边时，用不同的 `sourceKey`（建议写成 `项目名:效果名`）。新建的来源优先显示；刷新已有来源不会改变顺序。最上层到期或被清除后会显示上一层。每位观察者最多记录 4096 个目标。切维度、登出或停服会清空，目标死亡、移除或换维度也会清除。
+
+### 示例：16 格敌对生物探测戒指
+
+将下列测试示例放进 `kubejs/startup_scripts/`，重启游戏和服务端。示例使用已定义并分配给玩家的 [`ward_ring` 槽](Slot-Data-and-Whitelist.md#定义和分配新槽位)。用 `/give @s kubejs:scout_ring` 获取，戴入功能格即可。高亮仅佩戴者可见，不要求视线通畅。
+
+```js
+CurioScripts.define('kubejs:scout_glow', {
+  onTick(ctx) {
+    ctx.glowNearbyHostiles(16, 0xff0000)
+  }
+})
+
+StartupEvents.registry('item', event => {
+  event.create('kubejs:scout_ring', 'kubecurios:curio')
+    .slot('ward_ring')
+    .displayName('侦察戒指')
+    .texture('minecraft:item/amethyst_shard')
+    .script('kubejs:scout_glow')
+})
+```
+
+`onTick` 每 20 个实体 tick 扫描一次；离开范围的目标在下一次扫描时清除。卸下、破碎或停用来源格时自动清除，不影响其他来源。没有继续刷新时，扫描标记在 25 tick 后到期。独立于饰品的 `CuriosUtils` 标记由调用方管理，不会因为卸下饰品而消失。
+
 ## 主动技能
 
 进入游戏后按 **V** 激活饰品技能。可在「选项 → 控制 → 按键绑定 → KubeCurios」修改按键。每次按下会检查所有启用的功能格，同款物品只激活一次，不同物品各自结算冷却。

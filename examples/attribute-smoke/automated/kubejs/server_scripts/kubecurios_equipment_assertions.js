@@ -9,6 +9,39 @@ const $EquipmentTargeting = Java.loadClass('net.minecraft.world.entity.ai.target
 const $EquipmentActiveSkill = Java.loadClass('com.aurelith.kubecurios.CurioActiveSkill')
 const $AggroMemory = Java.loadClass('net.minecraft.world.entity.ai.memory.MemoryModuleType')
 const $AggroHurtByGoal = Java.loadClass('net.minecraft.world.entity.ai.goal.target.HurtByTargetGoal')
+const $GlowProfile = Java.loadClass('com.mojang.authlib.GameProfile')
+const $GlowUUID = Java.loadClass('java.util.UUID')
+
+function startGlowChecks() {
+  const viewer = smoke.skillPlayer
+  const target = smoke.entity
+  const other = $EquipmentFakePlayerFactory.get(smoke.level, new $GlowProfile($GlowUUID.randomUUID(), 'GlowProbe'))
+  const removed = $EntityType.ZOMBIE.create(smoke.level, $EntitySpawnReason.COMMAND)
+  smokeCheck(CuriosUtils.setEntityGlow(viewer, target, 0xff0000, 0, 'smoke:first'), 'Could not set permanent glow')
+  smokeCheck(CuriosUtils.setEntityGlow(viewer, target, 0x00ff00, 2, 'smoke:second'), 'Could not set temporary glow')
+  smokeCheck(CuriosUtils.setEntityGlow(other, target, 0x0000ff, 0), 'Could not set second viewer glow')
+  smokeCheck(!CuriosUtils.clearEntityGlow(viewer, target), 'Default source cleared a named source')
+  smokeCheck(CuriosUtils.setEntityGlow(viewer, removed, 0xffffff, 0), 'Could not set default glow')
+  removed.discard()
+  smoke.glowOther = other
+  smoke.glowRemoved = removed
+}
+
+function checkGlowCleanupAndScan() {
+  const viewer = smoke.skillPlayer
+  const target = smoke.entity
+  smokeCheck(!CuriosUtils.clearEntityGlow(viewer, target, 'smoke:second'), 'Expired source was not removed')
+  smokeCheck(!CuriosUtils.clearEntityGlow(viewer, smoke.glowRemoved), 'Removed entity kept its glow')
+  smokeCheck(CuriosUtils.clearEntityGlow(viewer, target, 'smoke:first'), 'Expiry erased an unrelated source')
+  smokeCheck(!CuriosUtils.clearAllEntityGlow(viewer) && CuriosUtils.clearAllEntityGlow(smoke.glowOther), 'Glow leaked across viewers')
+
+  viewer.setPos(target.getX() + 2, target.getY(), target.getZ())
+  smoke.skillStacks.setStackInSlot(0, Item.of('kubecurios_smoke:glow_probe'))
+  smoke.skillStacks.setStackInSlot(1, Item.of('minecraft:air'))
+  $EquipmentActiveSkill.activate(viewer)
+  smokeCheck(viewer.getPersistentData().getIntOr('kc_glow_count', 0) > 0, 'Equipped scan did not find a nearby hostile')
+  smoke.skillStacks.setStackInSlot(0, Item.of('minecraft:air'))
+}
 
 function checkAggro() {
   const wearer = smoke.entity
@@ -357,10 +390,16 @@ function continueEquipmentChecks() {
         && smoke.skillPlayer.entityTags().contains('kc_active_command'), 'Active skills did not recover after cooldown')
       checkAggro()
       startAggroAuraChecks()
+      startGlowChecks()
       smoke.equipmentAt = wearer.tickCount + 15
       return false
     case 11:
       finishAggroAuraChecks()
+      checkGlowCleanupAndScan()
+      break
+    case 12:
+      smokeCheck(!CuriosUtils.clearAllEntityGlow(smoke.skillPlayer), 'Unequipped scan source kept its glow')
+      console.info('[KubeCurios glow] PASS: viewer isolation, source expiry, removed targets and unequip cleanup')
       console.info('[KubeCurios skill] PASS: hostile detection, active skill sources and cooldowns')
       console.info('[KubeCurios equipment] PASS: source slots, tags, cumulative equipped time and save/load, durability and enchantment')
       return true

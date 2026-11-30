@@ -19,6 +19,8 @@ StartupEvents.registry('item', event => {
     .onActiveCommand('tag @s add kc_active_command', 20)
   event.create('kubecurios_smoke:aggro_probe', 'kubecurios:curio')
     .slot('kubecurios_smoke_ring').script('kubecurios_smoke:aggro')
+  event.create('kubecurios_smoke:glow_probe', 'kubecurios:curio')
+    .slot('kubecurios_smoke_ring').script('kubecurios_smoke:glow')
   event.create('kubecurios_smoke:aggro_aura', 'kubecurios:curio')
     .slot('kubecurios_smoke_ring').provokeNeutralMobs(6).ignoreHostileMob('minecraft:zombie')
     .ignoreHostileMob('#minecraft:skeletons')

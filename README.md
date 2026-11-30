@@ -67,6 +67,8 @@ StartupEvents.registry('item', event => {
 
 `.provokeNeutralMobs(radius)` 持续激怒范围内的中立生物。`.ignoreHostileMob(typeOrTag)` 让匹配的敌对生物跳过对佩戴者的主动寻敌，仍允许它们反击。`CuriosUtils.setAggro(mob, target)` 和 `CuriosUtils.clearAggro(mob, target)` 可在服务端脚本直接修改单只生物的目标仇恨。详见[生物仇恨](docs/wiki/Scripting-API.md#生物仇恨)。
 
+`CuriosUtils.setEntityGlow(...)` 可为指定玩家设置私有彩色生物描边；`ctx.glowNearbyHostiles(...)` 可在饰品回调中高亮附近敌怪，卸下后自动清除。详见[单玩家生物描边](docs/wiki/Scripting-API.md#单玩家生物描边)。
+
 ## 饰品外观
 
 `.armorAppearance('head', 'minecraft:gold')` 用原版盔甲层显示金头盔，不占用原版头盔格。`.itemAppearance('body', 0, 5, -3.5, 0.4)` 则用 Curios 原生渲染接口把物品模型挂在躯干上。使用说明与自定义资源示例见[饰品佩戴外观](docs/wiki/Wearable-Appearance.md)。

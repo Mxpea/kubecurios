@@ -11,6 +11,7 @@ import dev.latvian.mods.rhino.util.CustomJavaToJsWrapper;
 import java.util.function.Consumer;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.ResourceKey;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.item.enchantment.EnchantmentHelper;
@@ -55,6 +56,11 @@ public class CurioScriptContext implements CustomJavaToJsWrapper {
 
     public boolean clearAggro(@Nullable LivingEntity mob, @Nullable LivingEntity target) {
         return active && mob != null && mob.level() == entity.level() && CurioAggro.clear(mob, target);
+    }
+
+    /** Refreshes a private hostile-mob outline scoped to this equipped curio. */
+    public int glowNearbyHostiles(double radius, int rgbColor) {
+        return active && entity instanceof ServerPlayer viewer ? CurioGlow.scanHostiles(viewer, itemId, source, radius, rgbColor) : 0;
     }
 
     public int countOtherEquipped(String tag) {

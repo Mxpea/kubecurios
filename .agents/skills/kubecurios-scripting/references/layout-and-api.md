@@ -31,7 +31,7 @@ kjs/
 - 将 `kjs/kubejs/` 合并到目标实例的 `kubejs/`，联机同步启动脚本和客户端所需资源；将 `kjs/datapacks/` 下每个包目录装入目标世界的 `datapacks/`，保证 `pack.mcmeta` 直接在包目录里。专用服通常为 `<level-name>/datapacks/`，单人世界为 `saves/<世界>/datapacks/`。有同名文件先确认合并方式，勿覆盖原配置。不要把整个 `kjs/` 当成一个数据包，也不要把测试存档或模组 JAR 打入脚本交付。
 - 注册集中在 `StartupEvents.registry('item', ...)`。命名效果定义必须在 `startup_scripts` 文件**顶层**，不是注册事件内部、`server_scripts` 或 `client_scripts`。物理文件名只用于维护，`.script(...)` 按完整 ID 查找，不按文件路径解析，也不需要人为加 `00`/`zz` 排序；同一物品只绑定一个效果，多个物品可以引用同一效果。无自定义命名效果时不造空定义。
 
-### 最小配对示例（Minecraft 26.1.2、KubeCurios 1.2.1）
+### 最小配对示例（Minecraft 26.1.2）
 
 `kubejs/startup_scripts/moonforge.js`：
 
@@ -68,6 +68,12 @@ CurioScripts.define('moonforge:ward_ring', {
 - **一次性改目标**用 `CuriosUtils.setAggro(mob, target)`、`CuriosUtils.clearAggro(mob, target)`，或者在有效命名回调中用 `ctx` 的同名方法。传入生物和目标实体，在服务端主线程、同一维度调用。成功设置或清除匹配的目标或怒气时返回 `true`。清除后仍可重新寻敌。
 
 [KubeCurios 脚本 API](https://github.com/Mxpea/kubecurios/blob/master/docs/wiki/Scripting-API.md)
+
+## 单玩家生物描边（1.2.3 起）
+
+- 持续高亮附近敌怪时，在命名效果 `onTick(ctx)` 中调用 `ctx.glowNearbyHostiles(16, 0xff0000)`。范围是实际距离；只对服务端玩家佩戴者生效。卸下、破碎或停用来源格时自动清除，无须全局 tick 轮询或另写卸下回调。
+- 给指定目标设色时，使用服务端的 `CuriosUtils.setEntityGlow(viewer, target, rgb, ticks[, sourceKey])`。传入单一 `ServerPlayer`、同维度存活目标和 `0xRRGGBB`；`ticks <= 0` 不按时间到期。不同效果应分配独立来源键。用 `clearEntityGlow(viewer, target, sourceKey)` 清自己的来源，不用 `clearAllEntityGlow(viewer)` 清除其他饰品的效果。不要用原版发光药水或实体发光标记代替私有显示。
+- 详见 [脚本 API 的示例与边界](https://github.com/Mxpea/kubecurios/blob/master/docs/wiki/Scripting-API.md#单玩家生物描边)。是否只有目标玩家看到颜色必须以两名真实客户端的对照为准。
 
 ## 外观资产格式
 

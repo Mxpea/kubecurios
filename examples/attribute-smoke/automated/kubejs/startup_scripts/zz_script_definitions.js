@@ -140,6 +140,13 @@ CurioScripts.define('kubecurios_smoke:activate', {
   }
 })
 
+CurioScripts.define('kubecurios_smoke:glow', {
+  onActivate(ctx) {
+    const count = ctx.glowNearbyHostiles(16, 0xff0000)
+    ctx.entity().getPersistentData().putInt('kc_glow_count', count)
+  }
+})
+
 expectDefinitionError('Duplicate Curio script definition', () => CurioScripts.define('kubecurios_smoke:blood', { onTick() {} }))
 expectDefinitionError('namespace:path', () => CurioScripts.define('unqualified', { onTick() {} }))
 expectDefinitionError('Unknown Curio script callback', () => CurioScripts.define('kubecurios_smoke:bad', { nope() {} }))
