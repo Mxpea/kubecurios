@@ -10,7 +10,7 @@ description: 编写和验收 KubeCurios 饰品脚本及其 KubeJS 资源包。�
 ## 1. 核对目标版本和 API
 
 - 开工先读当前版本的两份 Wiki 和项目版本配置。**每遇到 API、版本或语义不确定，两份 Wiki 都必须查**：[KubeJS Wiki](https://kubejs.com/wiki) 和 [KubeCurios Wiki](https://github.com/Mxpea/kubecurios/blob/master/docs/wiki/Home.md)。进入对应子页核对；只打开首页不算查证。
-- 用与目标版本匹配的本地源码、实际 JAR 或两者复核，不沿用旧会话、旧版示例或最新在线文档中的假定。网络受限时记录哪个来源、哪页不可达及替代证据；同分支同页的 raw 可作回退。仍有影响交付的疑点就暂停，向用户提出具体问题或索取目标版本、JAR、配方样本；不猜签名、ID、时机或资源格式。具体查法见[工程布局与 API 核对](references/layout-and-api.md)。
+- 用与目标版本匹配的本地源码、实际 JAR 或两者复核，不沿用旧会话、旧版示例或最新在线文档中的假定。网络受限时记录哪个来源、哪页不可达及替代证据；同分支同页的 raw 可作回退。仍有影响交付的疑点就暂停，向用户提出具体问题或索取目标版本、JAR、配方样本；不猜签名、ID、时机或资源格式。常规查法及 Rhino、佩戴模型、KubeThaum 的版本细节分别见[工程布局与 API 核对](references/layout-and-api.md)和[版本兼容与联调](references/compatibility.md)。
 
 ## 2. 向用户确认工程与物品
 
@@ -25,7 +25,7 @@ description: 编写和验收 KubeCurios 饰品脚本及其 KubeJS 资源包。�
 ## 4. 实现、交付并邀请试玩
 
 - 按[工程布局与 API 核对](references/layout-and-api.md)生成 `kjs/`：注册集中在 `kubejs/startup_scripts/<project>.js`；每个命名效果写 `kubejs/startup_scripts/<project>_<item-or-effect>.js`，顶层 `CurioScripts.define('<project>:<item-or-effect>', …)` 与 Builder 的 `.script('<project>:<item-or-effect>')` 使用完全相同的 ID。普通 KubeJS 启动、服务端和客户端事件各归其位；不要拿普通 tick 事件冒充 Curio 的命名回调。
-- 交付 `kubejs/` 中的脚本和资产，以及按需单独放置的世界数据包。检查引用与文件、前置模组、配方输入输出、槽位和命名效果闭合。告诉用户放置位置、是否需重启，以及可实际操作的试玩步骤和预期。
+- 交付 `kubejs/` 中的脚本和资产，以及按需单独放置的世界数据包。检查引用与文件、前置模组、配方输入输出、槽位和命名效果闭合。 改动 JS 时优先使用目标实例的 Rhino 做离线语法检查。涉及回调修复时，优先在同一 Rhino 中模拟运行报错分支，并用日志或目标实现核对 Java 接口。告诉用户放置位置、是否需重启，以及可实际操作的试玩步骤和预期。
 - **始终请用户试玩，并明确问「需要我在本地搭建专用服和客户端协助测试吗？」** 已明确选择代测的可以直接按确认范围执行。没有明确同意，不安装或启动测试实例；同意后按[联机验证](references/playtest.md)起隔离环境，邀请用户进服操作并反馈。缺少用户操作或关键依赖时保留待测状态。
 
 ## 5. 记录结果并收尾
