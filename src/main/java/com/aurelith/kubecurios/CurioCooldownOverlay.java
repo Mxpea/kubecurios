@@ -13,6 +13,7 @@ import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
 import net.neoforged.neoforge.client.network.event.RegisterClientPayloadHandlersEvent;
+import org.jetbrains.annotations.Nullable;
 
 @EventBusSubscriber(modid = KubeCurios.MODID, value = Dist.CLIENT)
 public final class CurioCooldownOverlay {
@@ -51,11 +52,22 @@ public final class CurioCooldownOverlay {
         clientTick = 0L;
     }
 
+    static int remainingTicks(ItemStack stack) {
+        var cooldown = find(stack);
+        return cooldown == null ? 0 : (int) Math.max(0, cooldown.endTick() - clientTick);
+    }
+
+    static int durationTicks(ItemStack stack) {
+        var cooldown = find(stack);
+        return cooldown == null ? 0 : cooldown.duration();
+    }
+
+    private static @Nullable DisplayCooldown find(ItemStack stack) {
+        return COOLDOWNS.isEmpty() ? null : COOLDOWNS.get(BuiltInRegistries.ITEM.getKey(stack.getItem()));
+    }
+
     public static float progress(ItemStack stack, float partialTick) {
-        if (COOLDOWNS.isEmpty()) {
-            return 0.0F;
-        }
-        var cooldown = COOLDOWNS.get(BuiltInRegistries.ITEM.getKey(stack.getItem()));
+        var cooldown = find(stack);
         return cooldown == null ? 0.0F
                 : Mth.clamp((cooldown.endTick() - clientTick - partialTick) / cooldown.duration(), 0.0F, 1.0F);
     }

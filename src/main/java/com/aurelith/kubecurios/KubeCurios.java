@@ -14,6 +14,7 @@ public class KubeCurios {
 
     public KubeCurios(IEventBus modBus) {
         CurioWearTime.register(modBus);
+        modBus.addListener(CurioWearTime::registerPayload);
         modBus.addListener(CurioActiveSkill::registerPayload);
         modBus.addListener(CurioGlow::registerPayload);
         NeoForge.EVENT_BUS.addListener(this::validateSlots);
@@ -21,6 +22,9 @@ public class KubeCurios {
         NeoForge.EVENT_BUS.addListener(CurioCombatEffects::onHurt);
         NeoForge.EVENT_BUS.addListener(CurioActiveSkill::onLogin);
         NeoForge.EVENT_BUS.addListener(CurioActiveSkill::onRespawn);
+        NeoForge.EVENT_BUS.addListener(CurioWearTime::onLogin);
+        NeoForge.EVENT_BUS.addListener(CurioWearTime::onRespawn);
+        NeoForge.EVENT_BUS.addListener(CurioWearTime::onServerTick);
         NeoForge.EVENT_BUS.addListener(CurioGlow::onTick);
         NeoForge.EVENT_BUS.addListener(CurioGlow::onLogout);
         NeoForge.EVENT_BUS.addListener(CurioGlow::onDimensionChange);

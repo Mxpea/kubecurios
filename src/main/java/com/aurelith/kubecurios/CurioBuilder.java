@@ -8,6 +8,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.function.Consumer;
 import net.minecraft.ChatFormatting;
@@ -34,6 +35,7 @@ public final class CurioBuilder extends ItemBuilder {
     private final Set<String> slots = new LinkedHashSet<>();
     private final List<AttributeSpec> attributes = new ArrayList<>();
     private final List<HeldTooltip> heldTooltips = new ArrayList<>();
+    private final List<Consumer<CurioTooltipContext>> dynamicTooltips = new ArrayList<>();
     private final Map<EquipmentSlot, CurioArmorAppearance> armorAppearances = new EnumMap<>(EquipmentSlot.class);
     private @Nullable CurioItemAppearance itemAppearance;
     private Consumer<EquipContext> equipCallback;
@@ -94,7 +96,21 @@ public final class CurioBuilder extends ItemBuilder {
         if (normalized.isEmpty() || lines.length == 0) {
             throw new IllegalArgumentException("Curio holdTooltip requires a key and at least one detail line for " + id);
         }
-        heldTooltips.add(new HeldTooltip(normalized, title, List.of(lines)));
+        heldTooltips.add(new HeldTooltip(normalized, title, List.of(lines), null));
+        return this;
+    }
+
+    public CurioBuilder dynamicTooltip(Consumer<CurioTooltipContext> callback) {
+        dynamicTooltips.add(Objects.requireNonNull(callback));
+        return this;
+    }
+
+    public CurioBuilder holdDynamicTooltip(String key, Component title, Consumer<CurioTooltipContext> callback) {
+        String normalized = key.strip().toLowerCase(Locale.ROOT);
+        if (normalized.isEmpty()) {
+            throw new IllegalArgumentException("Curio holdDynamicTooltip requires a key for " + id);
+        }
+        heldTooltips.add(new HeldTooltip(normalized, title, List.of(), Objects.requireNonNull(callback)));
         return this;
     }
 
@@ -296,14 +312,14 @@ public final class CurioBuilder extends ItemBuilder {
         Item item = new ScriptedCurioItem(properties, equipCallback, unequipCallback, combatEffects, List.copyOf(tooltips),
                 hideAttributes, Set.copyOf(slots), script, Map.copyOf(armorAppearances), itemAppearance,
                 hostileDetectionRangePercent, activeSkill, new CurioAggro.Rules(provokeRadius, Set.copyOf(ignoredHostileMobs)),
-                List.copyOf(heldTooltips));
+                List.copyOf(heldTooltips), List.copyOf(dynamicTooltips));
         slots.forEach(slot -> CurioSlotWhitelist.allow(slot, id));
         return item;
     }
 
     private record AttributeSpec(Identifier id, double amount, AttributeModifier.Operation operation) {}
 
-    record HeldTooltip(String key, Component title, List<Component> lines) {}
+    record HeldTooltip(String key, Component title, List<Component> lines, @Nullable Consumer<CurioTooltipContext> callback) {}
 
     /** Java-owned item ID and slot data; scripts do not have to inspect ItemStack wrappers. */
     public record EquipContext(LivingEntity entity, String slot, int index, String itemId) {}
@@ -322,6 +338,8 @@ public final class CurioBuilder extends ItemBuilder {
         private final @Nullable CurioActiveSkill activeSkill;
         private final CurioAggro.Rules aggroRules;
         private final List<HeldTooltip> heldTooltips;
+        private final List<Consumer<CurioTooltipContext>> dynamicTooltips;
+        private final boolean hasDynamicTooltips;
 
         private ScriptedCurioItem(Properties properties, Consumer<EquipContext> equipCallback,
                                   Consumer<EquipContext> unequipCallback, @Nullable CurioCombatEffects combatEffects,
@@ -329,7 +347,7 @@ public final class CurioBuilder extends ItemBuilder {
                                   @Nullable CurioScripts.Definition script, Map<EquipmentSlot, CurioArmorAppearance> armorAppearances,
                                   @Nullable CurioItemAppearance itemAppearance, double hostileDetectionRangePercent,
                                   @Nullable CurioActiveSkill activeSkill, CurioAggro.Rules aggroRules,
-                                  List<HeldTooltip> heldTooltips) {
+                                  List<HeldTooltip> heldTooltips, List<Consumer<CurioTooltipContext>> dynamicTooltips) {
             super(properties);
             this.equipCallback = equipCallback;
             this.unequipCallback = unequipCallback;
@@ -344,10 +362,20 @@ public final class CurioBuilder extends ItemBuilder {
             this.activeSkill = activeSkill;
             this.aggroRules = aggroRules;
             this.heldTooltips = heldTooltips;
+            this.dynamicTooltips = dynamicTooltips;
+            this.hasDynamicTooltips = !dynamicTooltips.isEmpty() || heldTooltips.stream().anyMatch(section -> section.callback() != null);
         }
 
         List<HeldTooltip> heldTooltips() {
             return heldTooltips;
+        }
+
+        List<Consumer<CurioTooltipContext>> dynamicTooltips() {
+            return dynamicTooltips;
+        }
+
+        boolean hasDynamicTooltips() {
+            return hasDynamicTooltips;
         }
 
         @Override
@@ -402,7 +430,7 @@ public final class CurioBuilder extends ItemBuilder {
                     || stack.isEmpty() || !(wearer.level() instanceof ServerLevel level)) {
                 return;
             }
-            if (script != null) {
+            if (script != null || hasDynamicTooltips) {
                 String item = MyCuriosUtils.itemId(stack);
                 if (item != null) {
                     CurioWearTime.tick(wearer, item, level.getServer().getTickCount());

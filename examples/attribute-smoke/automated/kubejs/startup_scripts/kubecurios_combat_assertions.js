@@ -34,5 +34,11 @@ StartupEvents.registry('item', event => {
     .hideAttribute()
     .holdTooltip('shift', '详情', '第一行', '第二行')
     .holdTooltip('key.keyboard.g', $SmokeComponent.literal('效果'), $SmokeComponent.literal('额外说明'))
+    .dynamicTooltip(ctx => {
+      ctx.line('动态提示')
+      ctx.stat('冷却', ctx.cooldownSeconds(), 'gold')
+      ctx.bar('测试进度', ctx.getInt('charge', 3), 10, 10)
+    })
+    .holdDynamicTooltip('ctrl', '佩戴时长', ctx => ctx.stat('佩戴秒数', ctx.wearSeconds()))
     .component($SmokeDataComponents.LORE, new $SmokeItemLore(lore))
 })

@@ -2,44 +2,117 @@ package com.aurelith.kubecurios;
 
 import com.mojang.blaze3d.platform.InputConstants;
 import com.mojang.blaze3d.platform.Window;
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
+import java.util.function.Consumer;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
 import net.minecraft.network.chat.Component;
 import net.neoforged.api.distmarker.Dist;
+import net.neoforged.bus.api.EventPriority;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
+import net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent;
+import net.neoforged.neoforge.client.network.event.RegisterClientPayloadHandlersEvent;
 import net.neoforged.neoforge.event.entity.player.ItemTooltipEvent;
 import org.lwjgl.glfw.GLFW;
 
 @EventBusSubscriber(modid = KubeCurios.MODID, value = Dist.CLIENT)
 public final class CurioTooltipInput {
     private static final Map<String, Optional<TooltipKey>> KEYS = new HashMap<>();
+    private static final Map<String, CurioWearTime.DisplayTime> WEAR_TIMES = new HashMap<>();
+    private static final Set<Diagnostic> LOGGED = new HashSet<>();
+
+    private record Diagnostic(String item, String exceptionType, String message) {}
 
     private CurioTooltipInput() {}
 
     @SubscribeEvent
+    public static void registerPayload(RegisterClientPayloadHandlersEvent event) {
+        event.register(CurioWearTime.Sync.TYPE, (packet, context) -> {
+            WEAR_TIMES.clear();
+            for (var entry : packet.items()) {
+                WEAR_TIMES.put(entry.itemId(), entry);
+            }
+        });
+    }
+
+    @SubscribeEvent
+    public static void onLogout(ClientPlayerNetworkEvent.LoggingOut event) {
+        WEAR_TIMES.clear();
+        LOGGED.clear();
+        KEYS.clear();
+    }
+
+    @SubscribeEvent(priority = EventPriority.LOWEST)
     public static void append(ItemTooltipEvent event) {
         var client = Minecraft.getInstance();
         if (event.getEntity() == null || event.getEntity() != client.player
-                || !(event.getItemStack().getItem() instanceof CurioBuilder.ScriptedCurioItem item)) {
+                || !(event.getItemStack().getItem() instanceof CurioBuilder.ScriptedCurioItem item)
+                || (!item.hasDynamicTooltips() && item.heldTooltips().isEmpty())) {
             return;
         }
-        var window = client.getWindow();
+        var tooltip = event.getToolTip();
+        var stack = event.getItemStack();
+        String itemId = MyCuriosUtils.itemId(stack);
+        CurioTooltipContext.State state = null;
+        if (item.hasDynamicTooltips()) {
+            var wear = WEAR_TIMES.get(itemId);
+            long wearTicks = wear == null || client.level == null ? 0 : wear.ticksAt(client.level.getGameTime());
+            state = new CurioTooltipContext.State(stack, client.player, CurioEquipment.hasActiveItem(client.player, item),
+                    CurioCooldownOverlay.remainingTicks(stack), CurioCooldownOverlay.durationTicks(stack), wearTicks,
+                    event.getFlags().isAdvanced(), name -> isKeyDown(client, name));
+            for (var callback : item.dynamicTooltips()) {
+                runCallback(itemId, state, tooltip, callback);
+            }
+        }
         for (var section : item.heldTooltips()) {
             var key = KEYS.computeIfAbsent(section.key(), CurioTooltipInput::resolve).orElse(null);
             if (key == null) {
                 continue;
             }
-            if (client.isWindowActive() && key.isDown(window)) {
-                event.getToolTip().addAll(section.lines());
+            if (client.isWindowActive() && key.isDown(client.getWindow())) {
+                var callback = section.callback();
+                if (callback == null) {
+                    tooltip.addAll(section.lines());
+                } else {
+                    runCallback(itemId, state, tooltip, callback);
+                }
             } else {
-                event.getToolTip().add(Component.translatable("kubecurios.tooltip.hold_key",
+                tooltip.add(Component.translatable("kubecurios.tooltip.hold_key",
                         key.label().copy().withStyle(ChatFormatting.GOLD), section.title()).withStyle(ChatFormatting.GRAY));
             }
         }
+    }
+
+    private static void runCallback(String itemId, CurioTooltipContext.State state, List<Component> tooltip,
+                                    Consumer<CurioTooltipContext> callback) {
+        var lines = new ArrayList<>(tooltip);
+        try {
+            callback.accept(new CurioTooltipContext(state, lines));
+            var result = List.copyOf(lines);
+            tooltip.clear();
+            tooltip.addAll(result);
+        } catch (Exception ex) {
+            var signature = new Diagnostic(itemId, ex.getClass().getName(), ex.getMessage());
+            if (LOGGED.add(signature)) {
+                KubeCurios.LOGGER.warn("Curio '{}' dynamic tooltip failed: {}", itemId, ex.toString());
+            }
+        }
+    }
+
+    private static boolean isKeyDown(Minecraft client, String name) {
+        if (!client.isWindowActive()) {
+            return false;
+        }
+        var key = KEYS.computeIfAbsent(name.strip().toLowerCase(Locale.ROOT), CurioTooltipInput::resolve).orElse(null);
+        return key != null && key.isDown(client.getWindow());
     }
 
     private static Optional<TooltipKey> resolve(String name) {

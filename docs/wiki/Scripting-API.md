@@ -36,6 +36,8 @@ StartupEvents.registry('item', event => {
 | `.armor(amount)` / `.armorToughness(amount)` | 按点数增减护甲或护甲韧性。 |
 | `.hideAttribute()` | 隐藏自动生成的战斗和 Curios 属性提示。手写提示仍显示。 |
 | `.holdTooltip(key, title, ...lines)` | 悬停时按住指定键展开一组说明。可以为同一件物品配置多组。 |
+| `.dynamicTooltip(callback)` | 悬停时执行回调，在普通提示后绘制动态内容。 |
+| `.holdDynamicTooltip(key, title, callback)` | 折叠时显示按键提示，按住对应键时执行回调。 |
 | `.script(id)` | 为饰品绑定一个在启动脚本顶层注册的命名效果。 |
 | `.onEquip(callback)` | 注册服务端功能槽的装备回调。 |
 | `.onUnequip(callback)` | 注册服务端功能槽的卸下回调。 |
@@ -134,6 +136,57 @@ event.create('kubejs:twisted_ring', 'kubecurios:curio')
 - `shift`、`ctrl`、`alt` 的左右键均可。普通按键可写 `g`、`f8` 或完整名 `key.keyboard.g`。可用 `key.mouse.middle`、`key.mouse.4` 等鼠标键。未识别的键会在客户端日志中记录并跳过该组。
 - 悬停时按住对应键即可展开，松开即收起。可以同时展开多组。按键采用单键检测，界面的原有快捷键同时有效。
 - 普通工具提示照常显示。`.hideAttribute()` 只影响自动属性行，按键分组依然显示。展开内容是说明文字，实际效果仍由对应的 Builder 或命名脚本配置。
+
+### 动态工具提示
+
+把 `.dynamicTooltip(ctx => { ... })` 和 `.holdDynamicTooltip(key, title, ctx => { ... })` 写在启动脚本的饰品注册链上。客户端在本地玩家悬停时调用它们。显示顺序为普通提示、常驻动态提示、按注册顺序排列的折叠区块。折叠区块可以混用 `.holdTooltip(...)` 和 `.holdDynamicTooltip(...)`。回调应只读取状态和排版。单个回调异常时，保留其他区块，同一物品的同一异常在一次联机或单人会话内只记录一次。
+
+| 接口 | 行为 |
+|---|---|
+| `ctx.line(text)` / `ctx.blank()` | 追加字符串或文本组件，或追加空行。 |
+| `ctx.stat(label, value[, color])` | 灰色标签和彩色数值。颜色可填 `gold`、`red`、`aqua` 等，默认白色，非法值回退到白色。 |
+| `ctx.bar(label, current, max, segments)` | 绘制绿灰文本进度条和百分比。比例限制在 `0–100%`，无有效上限时显示 `0%`，段数限制在 `1–64`。 |
+| `ctx.lines()` | 当前提示的可变 `List<Component>`，可插入或替换已有行。 |
+| `ctx.stack()` / `ctx.player()` | 悬停物品栈的副本、当前本地玩家。请将玩家对象用作只读查询。 |
+| `ctx.equipped()` | 当前玩家的启用功能格里是否佩戴同一物品 ID。外观格不参与。 |
+| `ctx.getInt(key, fallback)` / `ctx.getDouble(key, fallback)` | 从物品的 `minecraft:custom_data` 根读取数值，缺失或类型不符时返回默认值。 |
+| `ctx.getString(key, fallback)` / `ctx.getBoolean(key, fallback)` | 从同一组件读取字符串或布尔值，缺失或类型不符时返回默认值。 |
+| `ctx.onCooldown()` / `ctx.cooldownTicks()` / `ctx.cooldownSeconds()` | V 键主动技能是否处于冷却、剩余 tick、剩余秒数（可带小数）。就绪或没有同步数据时返回 `false` 或 `0`。 |
+| `ctx.cooldownProgress()` | 主动技能的剩余冷却比例，从 `1` 降到 `0`。 |
+| `ctx.wearTicks()` / `ctx.wearSeconds()` | 当前玩家佩戴该物品 ID 的累计 tick、累计整秒。同款佩戴去重，卸下暂停，重戴续计。服务器在穿脱、登录和重生时同步起点，佩戴期间客户端按游戏时间更新显示。 |
+| `ctx.shift()` / `ctx.ctrl()` / `ctx.alt()` / `ctx.isKeyDown(key)` | 查询当前按键状态，键名沿用 `.holdTooltip(...)`。 |
+| `ctx.advanced()` | 原版高级工具提示是否启用（`F3+H`）。 |
+
+将下面的试用脚本放入 `kubejs/startup_scripts/`，在已配置 [`ward_ring` 功能槽](Slot-Data-and-Whitelist.md#定义和分配新槽位)的世界重启后，用 `/give @s kubejs:status_ring` 获取。佩戴后按 **V** 触发五秒冷却，再悬停查看冷却。按住 **Shift** 查看累计佩戴时长。
+
+```js
+StartupEvents.registry('item', event => {
+  const DataComponents = Java.loadClass('net.minecraft.core.component.DataComponents')
+  const CustomData = Java.loadClass('net.minecraft.world.item.component.CustomData')
+  const CompoundTag = Java.loadClass('net.minecraft.nbt.CompoundTag')
+  const data = new CompoundTag()
+  data.putInt('charge', 6)
+  data.putInt('max_charge', 10)
+  data.putString('rune', '琥珀')
+
+  event.create('kubejs:status_ring', 'kubecurios:curio')
+    .slot('ward_ring')
+    .displayName('琥珀戒指')
+    .texture('minecraft:item/amethyst_shard')
+    .component(DataComponents.CUSTOM_DATA, CustomData.of(data))
+    .onActiveCommand('effect give @s minecraft:resistance 2 0 true', 100)
+    .dynamicTooltip(ctx => {
+      ctx.stat('符文', ctx.getString('rune', '无'), 'gold')
+      ctx.bar('充能', ctx.getInt('charge', 0), ctx.getInt('max_charge', 10), 10)
+      ctx.stat('主动技能', ctx.onCooldown() ? `${ctx.cooldownSeconds().toFixed(1)} 秒` : '就绪',
+        ctx.onCooldown() ? 'red' : 'aqua')
+    })
+    .holdDynamicTooltip('shift', '佩戴记录', ctx => {
+      ctx.stat('状态', ctx.equipped() ? '已佩戴' : '未佩戴', 'aqua')
+      ctx.stat('累计时长', `${ctx.wearSeconds()} 秒`, 'gold')
+    })
+})
+```
 
 ## 敌对怪物察觉距离
 

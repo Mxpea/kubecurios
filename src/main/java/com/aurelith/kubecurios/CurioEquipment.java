@@ -67,6 +67,10 @@ final class CurioEquipment {
         return anyActive(entity, slot, source -> true);
     }
 
+    static boolean hasActiveItem(LivingEntity entity, CurioBuilder.ScriptedCurioItem item) {
+        return anyActive(entity, null, source -> source.stack.getItem() == item && item.appliesTo(source.id));
+    }
+
     static boolean ignoresProactiveTargeting(LivingEntity wearer, Mob observer) {
         return anyActive(wearer, null, source -> source.stack.getItem() instanceof CurioBuilder.ScriptedCurioItem item
                 && item.appliesTo(source.id) && item.aggroRules().ignored().stream().anyMatch(filter -> filter.matches(observer)));

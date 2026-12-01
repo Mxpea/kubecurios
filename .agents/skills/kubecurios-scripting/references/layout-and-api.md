@@ -75,6 +75,12 @@ CurioScripts.define('moonforge:ward_ring', {
 - 给指定目标设色时，使用服务端的 `CuriosUtils.setEntityGlow(viewer, target, rgb, ticks[, sourceKey])`。传入单一 `ServerPlayer`、同维度存活目标和 `0xRRGGBB`；`ticks <= 0` 不按时间到期。不同效果应分配独立来源键。用 `clearEntityGlow(viewer, target, sourceKey)` 清自己的来源，不用 `clearAllEntityGlow(viewer)` 清除其他饰品的效果。不要用原版发光药水或实体发光标记代替私有显示。
 - 详见 [脚本 API 的示例与边界](https://github.com/Mxpea/kubecurios/blob/master/docs/wiki/Scripting-API.md#单玩家生物描边)。是否只有目标玩家看到颜色必须以两名真实客户端的对照为准。
 
+## 动态工具提示
+
+- 核对目标 JAR 是否包含 `.dynamicTooltip(callback)` 和 `.holdDynamicTooltip(key, title, callback)`。在启动脚本的物品 Builder 注册回调。常驻区块先显示，折叠区块沿用 `holdTooltip` 的键名和提示。纯文字区块可继续用 `.holdTooltip(...)`。
+- 回调在客户端悬停期间持续运行，仅做展示。用 `line`、`blank`、`stat`、`bar` 排版，用 `getInt`、`getDouble`、`getString`、`getBoolean` 从 `custom_data` 读取带默认值的数值。可查 `stack`、`player`、`equipped`、`lines`，以及 `shift`、`ctrl`、`alt`、`advanced` 和 `isKeyDown`。`stack()` 提供副本，`player()` 用于查询。
+- `onCooldown`、`cooldownTicks`、`cooldownSeconds`、`cooldownProgress` 读取主动技能冷却，比例为剩余比例。`wearTicks` 和 `wearSeconds` 是当前玩家对同款物品的累计佩戴时间。完整签名、单位和可运行样例见[动态工具提示](https://github.com/Mxpea/kubecurios/blob/master/docs/wiki/Scripting-API.md#动态工具提示)。
+
 ## 外观资产格式
 
 - **盔甲式 `.armorAppearance(part, equipmentAssetId)`** 使用原版盔甲几何和 UV。交付 `equipment/<id>.json` 和 `textures/entity/equipment/<layer>/<id>.png`，按目标部位和实体提供 JSON 引用的层。参数传装备资源 ID。复用现有装备资源时确认其 ID 即可。
