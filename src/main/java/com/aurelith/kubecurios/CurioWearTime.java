@@ -151,9 +151,9 @@ final class CurioWearTime {
             var entries = new ArrayList<DisplayTime>(items.size());
             items.forEach((item, counter) -> entries.add(new DisplayTime(item, counter.total, active.contains(item) ? gameTime : -1L)));
             PacketDistributor.sendToPlayer(player, new Sync(entries));
+            syncedActive = Set.copyOf(active);
+            fullSyncPending = false;
         }
-        syncedActive = Set.copyOf(active);
-        fullSyncPending = false;
     }
 
     static long get(LivingEntity wearer, String item) {

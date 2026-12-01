@@ -108,7 +108,7 @@ public final class CurioTooltipInput {
     }
 
     private static boolean isKeyDown(Minecraft client, String name) {
-        if (!client.isWindowActive()) {
+        if (name == null || name.isBlank() || !client.isWindowActive()) {
             return false;
         }
         var key = KEYS.computeIfAbsent(name.strip().toLowerCase(Locale.ROOT), CurioTooltipInput::resolve).orElse(null);
