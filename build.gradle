@@ -165,6 +165,7 @@ tasks.named('runAttributeSmoke').configure {
                 '[KubeCurios aggro] PASS: Goal targeting, native anger, Brain memories and targeted clearing',
                 '[KubeCurios aggro] PASS: passive targeting exclusions, retaliation and provocation radius',
                 '[KubeCurios glow] PASS: viewer isolation, source expiry, removed targets and unequip cleanup',
+                '[KubeCurios visuals] PASS: slot DSL, beam script options and invalid endpoints',
                 '[KubeCurios script] PASS: invalid definitions rejected',
                 '[KubeCurios script] PASS: combat, equipment, command results and nested execution',
                 "Curio 'kubecurios_smoke:missing_script' references undefined script 'kubecurios_smoke:undefined'",

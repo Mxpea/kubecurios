@@ -147,6 +147,22 @@ CurioScripts.define('kubecurios_smoke:glow', {
   }
 })
 
+CurioScripts.define('kubecurios_smoke:beam', {
+  onActivate(ctx) {
+    const wearer = ctx.entity()
+    const Vec3 = Java.loadClass('net.minecraft.world.phys.Vec3')
+    const from = new Vec3(wearer.getX(), wearer.getY(), wearer.getZ())
+    const to = from.add(0, 4, 0)
+    if (ctx.spawnBeam(from, to, 0x40c0ff, 0.15, 20, { viewer: wearer, startEntity: wearer, fadeInTicks: 2 }) !== 0) {
+      throw new Error('An unconnected fake player received a private beam')
+    }
+    if (ctx.spawnEntityBeam(wearer, wearer, 0x40c0ff, 0.15, 20, { viewer: wearer, endYOffset: 3 }) !== 0) {
+      throw new Error('An unconnected fake player received a tracking beam')
+    }
+    wearer.getPersistentData().putBoolean('kc_beam_ran', true)
+  }
+})
+
 expectDefinitionError('Duplicate Curio script definition', () => CurioScripts.define('kubecurios_smoke:blood', { onTick() {} }))
 expectDefinitionError('namespace:path', () => CurioScripts.define('unqualified', { onTick() {} }))
 expectDefinitionError('Unknown Curio script callback', () => CurioScripts.define('kubecurios_smoke:bad', { nope() {} }))

@@ -3,8 +3,6 @@ package com.aurelith.kubecurios;
 import java.util.List;
 import java.util.function.Predicate;
 import net.minecraft.ChatFormatting;
-import net.minecraft.core.component.DataComponents;
-import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.world.entity.player.Player;
@@ -17,11 +15,12 @@ public final class CurioTooltipContext {
 
     private final State state;
     private final List<Component> lines;
-    private CompoundTag customData;
+    private final CurioItemView item;
 
     CurioTooltipContext(State state, List<Component> lines) {
         this.state = state;
         this.lines = lines;
+        this.item = new CurioItemView(state.stack(), state.player(), state.equipped(), state.cooldownTicks(), state.cooldownDuration());
     }
 
     public void line(Component text) {
@@ -73,30 +72,20 @@ public final class CurioTooltipContext {
     }
 
     public List<Component> lines() { return lines; }
-    public ItemStack stack() { return state.stack().copy(); }
-    public Player player() { return state.player(); }
-    public boolean equipped() { return state.equipped(); }
+    public ItemStack stack() { return item.stack(); }
+    public Player player() { return item.player(); }
+    public boolean equipped() { return item.equipped(); }
 
-    public int getInt(String key, int fallback) { return data().getIntOr(key, fallback); }
-    public double getDouble(String key, double fallback) { return data().getDoubleOr(key, fallback); }
-    public String getString(String key, String fallback) { return data().getStringOr(key, fallback); }
-    public boolean getBoolean(String key, boolean fallback) { return data().getBooleanOr(key, fallback); }
+    public int getInt(String key, int fallback) { return item.data().getIntOr(key, fallback); }
+    public double getDouble(String key, double fallback) { return item.data().getDoubleOr(key, fallback); }
+    public String getString(String key, String fallback) { return item.data().getStringOr(key, fallback); }
+    public boolean getBoolean(String key, boolean fallback) { return item.data().getBooleanOr(key, fallback); }
 
-    private CompoundTag data() {
-        if (customData == null) {
-            var component = state.stack().get(DataComponents.CUSTOM_DATA);
-            customData = component == null ? new CompoundTag() : component.copyTag();
-        }
-        return customData;
-    }
-
-    public boolean onCooldown() { return cooldownTicks() > 0; }
-    public int cooldownTicks() { return state.cooldownTicks(); }
+    public boolean onCooldown() { return item.onCooldown(); }
+    public int cooldownTicks() { return item.cooldownTicks(); }
     public double cooldownSeconds() { return cooldownTicks() / 20.0; }
 
-    public double cooldownProgress() {
-        return state.cooldownDuration() <= 0 ? 0.0 : Math.clamp(cooldownTicks() / (double) state.cooldownDuration(), 0.0, 1.0);
-    }
+    public double cooldownProgress() { return item.cooldownProgress(); }
 
     public long wearTicks() { return state.wearTicks(); }
     public long wearSeconds() { return wearTicks() / 20; }

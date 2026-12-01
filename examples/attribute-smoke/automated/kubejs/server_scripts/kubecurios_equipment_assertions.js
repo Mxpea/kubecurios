@@ -402,6 +402,14 @@ function continueEquipmentChecks() {
       console.info('[KubeCurios glow] PASS: viewer isolation, source expiry, removed targets and unequip cleanup')
       console.info('[KubeCurios skill] PASS: hostile detection, active skill sources and cooldowns')
       console.info('[KubeCurios equipment] PASS: source slots, tags, cumulative equipped time and save/load, durability and enchantment')
+      smoke.skillStacks.setStackInSlot(0, Item.of('kubecurios_smoke:beam_probe'))
+      $EquipmentActiveSkill.activate(smoke.skillPlayer)
+      smokeCheck(smoke.skillPlayer.getPersistentData().getBooleanOr('kc_beam_ran', false), 'Beam script/options did not run')
+      const Vec3 = Java.loadClass('net.minecraft.world.phys.Vec3')
+      smokeCheck(CuriosUtils.spawnBeam(smoke.level, Vec3.ZERO, Vec3.ZERO, 0xffffff, 0.15, 20) === 0, 'Degenerate beam was accepted')
+      smokeCheck(CuriosUtils.spawnBeam(smoke.level, Vec3.ZERO, new Vec3(0, 4, 0), 0xffffff, -1, 20, { viewer: null }) === 0,
+        'A missing private recipient must not fall back to broadcast')
+      console.info('[KubeCurios visuals] PASS: slot DSL, beam script options and invalid endpoints')
       return true
   }
   smoke.equipmentAt = wearer.tickCount + 5

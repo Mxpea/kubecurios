@@ -38,6 +38,9 @@ StartupEvents.registry('item', event => {
 | `.holdTooltip(key, title, ...lines)` | 悬停时按住指定键展开一组说明。可以为同一件物品配置多组。 |
 | `.dynamicTooltip(callback)` | 悬停时执行回调，在普通提示后绘制动态内容。 |
 | `.holdDynamicTooltip(key, title, callback)` | 折叠时显示按键提示，按住对应键时执行回调。 |
+| `.slotGlow(rgb[, mode])` | 为物品格绘制常亮、呼吸或主动技能就绪边光。 |
+| `.slotBadge(provider[, rgb])` | 通过客户端回调绘制简短数字或文字角标。 |
+| `.slotBar(provider, rgb)` | 通过客户端回调绘制 `0–1` 进度的充能条。 |
 | `.script(id)` | 为饰品绑定一个在启动脚本顶层注册的命名效果。 |
 | `.onEquip(callback)` | 注册服务端功能槽的装备回调。 |
 | `.onUnequip(callback)` | 注册服务端功能槽的卸下回调。 |
@@ -185,6 +188,67 @@ StartupEvents.registry('item', event => {
       ctx.stat('状态', ctx.equipped() ? '已佩戴' : '未佩戴', 'aqua')
       ctx.stat('累计时长', `${ctx.wearSeconds()} 秒`, 'gold')
     })
+})
+```
+
+## 光束和物品格视觉效果
+
+KubeCurios 1.3.0 起提供下列接口。它们只显示画面，不造成伤害，不改变装备、冷却或原版发光效果。
+
+### 3D 光束
+
+在**服务端主线程**的事件或饰品回调中调用：
+
+- `CuriosUtils.spawnBeam(level, start, end, rgb, radius, ticks[, options])`：`level` 是 `ServerLevel`，两个坐标是 `Vec3`。饰品回调也可用 `ctx.spawnBeam(start, end, rgb, radius, ticks[, options])`，默认使用佩戴者世界。
+- `CuriosUtils.spawnEntityBeam(from, to, rgb, radius, ticks[, options])` 或 `ctx.spawnEntityBeam(...)`：两端跟随同一维度内的实体，默认连接它们身体中点。客户端用插值更新位置，找不到实体时保留最后已知位置（若从未追踪，则用发包时的坐标）。
+- 默认发送给离线段最近点 64 格以内、且追踪该处区块的玩家。`options.viewer` 可指定一名同维度服务端玩家，指定后不广播。两种方法均返回收到发包请求的兼容客户端数量。光束只发一次启动消息；首包之后由客户端更新，切维度或登出清除。若后续实体相距超过 256 格，暂不绘制。
+
+| `options` 字段 | 含义 |
+|---|---|
+| `coreColor` | 内核 RGB，默认 `0xffffff`。主参数 `rgb` 是外层光晕 RGB。 |
+| `fadeInTicks` / `fadeOutTicks` | 非负整数，合计不超过持续时间。默认分别取 `min(3, floor(ticks/4))`、`min(6, floor(ticks/3))`。填 `0` 关闭对应淡入或淡出。 |
+| `startYOffset` / `endYOffset` | 跟踪端点的垂直偏移，以格为单位，从实体脚底计算。不影响纯坐标端点。 |
+| `startEntity` / `endEntity` | 用于坐标版，指定其中一端或两端改为跟踪实体；相应坐标被该实体位置取代。 |
+| `viewer` | 仅发送给这一名 `ServerPlayer`。同维度但未追踪端点的客户端仍可使用发包时的位置。 |
+
+`radius` 为 `(0, 4]` 格，持续时间为 `1–1200` tick，初始端点必须在 256 格内且不重合。光束使用原版信标贴图和渲染类型，通过 NeoForge 的几何提交事件进入原版渲染阶段。不使用附加着色器或离屏缓冲；具体光影包的视觉表现需实测。
+
+### 物品格装饰
+
+- `.slotGlow(rgb[, mode])`：默认 `pulse`（呼吸边光）；`solid` 常亮；`ready` 只在饰品具有主动技能且冷却结束时呼吸闪亮。`ready` 本身不代表物品已佩戴或能立刻发动。
+- `.slotBadge(ctx => value[, rgb])`：绘制顶角的简短文字、数字或文本组件；默认白色，`null`、空文本或数值 `0` 隐藏。长内容会截短。
+- `.slotBar(ctx => progress, rgb)`：绘制槽底进度条；负值、`NaN` 或空值隐藏，`0–1` 表示充能比例，大于 `1` 按 `1` 绘制。原版耐久条出现时会将自定义条上移。装饰由 NeoForge 物品装饰器绘制，不替代原版冷却遮罩。
+
+两种 provider 接收 `CurioSlotContext`。与动态 Tooltip 一样，可用 `stack()`（副本）、`player()`（只读查询）、`equipped()`、`onCooldown()`、`cooldownProgress()`、`cooldownTicks()`，以及 `getInt/getDouble/getString/getBoolean(key, fallback)`。`clientTick()` 为当前会话的本地客户端 tick 计数。回调可在每帧运行，只适合快速读取和展示；不要在回调中扣资源或执行命令。只有使用 NeoForge 物品装饰器的界面才显示这些效果。
+
+### 示例：光束戒指
+
+把下面脚本放在 `kubejs/startup_scripts/`，在已经配置 [`ward_ring` 功能槽](Slot-Data-and-Whitelist.md#定义和分配新槽位)的世界重启并用 `/give @s kubejs:beam_ring` 获取。戴上后按 **V**，会产生只有佩戴者可见的光束。物品格的蓝色角标和充能条会继续显示；就绪边光在技能冷却期间隐藏，冷却结束后恢复。示例的能量值仅演示读取，不会因施放而消耗。
+
+```js
+CurioScripts.define('kubejs:beam_flash', {
+  onActivate(ctx) {
+    const player = ctx.entity()
+    const Vec3 = Java.loadClass('net.minecraft.world.phys.Vec3')
+    const start = new Vec3(player.getX(), player.getY() + 1, player.getZ())
+    const end = start.add(3, 5, 0)
+    ctx.spawnBeam(start, end, 0x40c0ff, 0.24, 30, {
+      viewer: player, startEntity: player, startYOffset: 1,
+      coreColor: 0xffffff, fadeInTicks: 3, fadeOutTicks: 8
+    })
+  }
+})
+
+StartupEvents.registry('item', event => {
+  event.create('kubejs:beam_ring', 'kubecurios:curio')
+    .slot('ward_ring')
+    .displayName('引光戒指')
+    .texture('minecraft:item/amethyst_shard')
+    .script('kubejs:beam_flash')
+    .activeSkillCooldown(100)
+    .slotGlow(0x40c0ff, 'ready')
+    .slotBadge(ctx => ctx.getInt('energy', 3), 0x80deff)
+    .slotBar(ctx => ctx.getInt('energy', 3) / 4, 0x40c0ff)
 })
 ```
 

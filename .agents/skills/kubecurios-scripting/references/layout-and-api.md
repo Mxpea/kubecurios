@@ -81,6 +81,11 @@ CurioScripts.define('moonforge:ward_ring', {
 - 回调在客户端悬停期间持续运行，仅做展示。用 `line`、`blank`、`stat`、`bar` 排版，用 `getInt`、`getDouble`、`getString`、`getBoolean` 从 `custom_data` 读取带默认值的数值。可查 `stack`、`player`、`equipped`、`lines`，以及 `shift`、`ctrl`、`alt`、`advanced` 和 `isKeyDown`。`stack()` 提供副本，`player()` 用于查询。
 - `onCooldown`、`cooldownTicks`、`cooldownSeconds`、`cooldownProgress` 读取主动技能冷却，比例为剩余比例。`wearTicks` 和 `wearSeconds` 是当前玩家对同款物品的累计佩戴时间。完整签名、单位和可运行样例见[动态工具提示](https://github.com/Mxpea/kubecurios/blob/master/docs/wiki/Scripting-API.md#动态工具提示)。
 
+## 光束和物品格视觉效果（1.3.0 起）
+
+- 视觉演出在服务端效果回调里调用 `ctx.spawnBeam(start, end, rgb, radius, ticks[, options])`（`Vec3`）或 `ctx.spawnEntityBeam(from, to, rgb, radius, ticks[, options])`，非装备事件用 `CuriosUtils`。默认传播给附近追踪玩家，私有演出显式传 `{ viewer: serverPlayer }`。需要一端跟随时，用坐标版 `startEntity` 或 `endEntity`。一次触发只生成一次演出，不要每 tick 重发同一条持续光束。
+- 物品格上用 `.slotGlow(rgb[, mode])`（`solid`／`pulse`／`ready`）、`.slotBadge(ctx => value[, rgb])` 和 `.slotBar(ctx => ratio, rgb)`。优先用上下文的 `get*`、装备与主动冷却查询；客户端绘制回调不负责修改状态。完整签名与试用脚本见[光束和物品格视觉效果](https://github.com/Mxpea/kubecurios/blob/master/docs/wiki/Scripting-API.md#光束和物品格视觉效果)。
+
 ## 外观资产格式
 
 - **盔甲式 `.armorAppearance(part, equipmentAssetId)`** 使用原版盔甲几何和 UV。交付 `equipment/<id>.json` 和 `textures/entity/equipment/<layer>/<id>.png`，按目标部位和实体提供 JSON 引用的层。参数传装备资源 ID。复用现有装备资源时确认其 ID 即可。

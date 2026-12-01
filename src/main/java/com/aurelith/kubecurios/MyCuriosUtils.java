@@ -1,11 +1,14 @@
 package com.aurelith.kubecurios;
 
+import java.util.Map;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.Identifier;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.phys.Vec3;
 import org.jetbrains.annotations.Nullable;
 
 public final class MyCuriosUtils {
@@ -42,6 +45,24 @@ public final class MyCuriosUtils {
 
     public static boolean clearAllEntityGlow(ServerPlayer viewer) {
         return CurioGlow.clearAll(viewer);
+    }
+
+    public static int spawnBeam(ServerLevel level, Vec3 start, Vec3 end, int color, float radius, int durationTicks) {
+        return spawnBeam(level, start, end, color, radius, durationTicks, null);
+    }
+
+    public static int spawnBeam(ServerLevel level, Vec3 start, Vec3 end, int color, float radius, int durationTicks,
+                                @Nullable Map<String, ?> options) {
+        return CurioBeam.spawn(level, start, end, color, radius, durationTicks, options);
+    }
+
+    public static int spawnEntityBeam(Entity from, Entity to, int color, float radius, int durationTicks) {
+        return spawnEntityBeam(from, to, color, radius, durationTicks, null);
+    }
+
+    public static int spawnEntityBeam(Entity from, Entity to, int color, float radius, int durationTicks,
+                                      @Nullable Map<String, ?> options) {
+        return CurioBeam.spawnEntities(from, to, color, radius, durationTicks, options);
     }
 
     /** Returns null for an empty stack or an unregistered item. */

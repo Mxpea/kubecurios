@@ -8,13 +8,17 @@ import dev.latvian.mods.rhino.Scriptable;
 import dev.latvian.mods.rhino.ScriptRuntime;
 import dev.latvian.mods.rhino.type.TypeInfo;
 import dev.latvian.mods.rhino.util.CustomJavaToJsWrapper;
+import java.util.Map;
 import java.util.function.Consumer;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.ResourceKey;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.damagesource.DamageSource;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.item.enchantment.EnchantmentHelper;
+import net.minecraft.world.phys.Vec3;
 import org.jetbrains.annotations.Nullable;
 
 public class CurioScriptContext implements CustomJavaToJsWrapper {
@@ -61,6 +65,31 @@ public class CurioScriptContext implements CustomJavaToJsWrapper {
     /** Refreshes a private hostile-mob outline scoped to this equipped curio. */
     public int glowNearbyHostiles(double radius, int rgbColor) {
         return active && entity instanceof ServerPlayer viewer ? CurioGlow.scanHostiles(viewer, itemId, source, radius, rgbColor) : 0;
+    }
+
+    public int spawnBeam(Vec3 start, Vec3 end, int color, float radius, int durationTicks) {
+        return spawnBeam(start, end, color, radius, durationTicks, null);
+    }
+
+    public int spawnBeam(Vec3 start, Vec3 end, int color, float radius, int durationTicks, @Nullable Map<String, ?> options) {
+        return entity.level() instanceof ServerLevel level ? spawnBeam(level, start, end, color, radius, durationTicks, options) : 0;
+    }
+
+    public int spawnBeam(ServerLevel level, Vec3 start, Vec3 end, int color, float radius, int durationTicks) {
+        return spawnBeam(level, start, end, color, radius, durationTicks, null);
+    }
+
+    public int spawnBeam(ServerLevel level, Vec3 start, Vec3 end, int color, float radius, int durationTicks,
+                         @Nullable Map<String, ?> options) {
+        return active && level == entity.level() ? CurioBeam.spawn(level, start, end, color, radius, durationTicks, options) : 0;
+    }
+
+    public int spawnEntityBeam(Entity from, Entity to, int color, float radius, int durationTicks) {
+        return spawnEntityBeam(from, to, color, radius, durationTicks, null);
+    }
+
+    public int spawnEntityBeam(Entity from, Entity to, int color, float radius, int durationTicks, @Nullable Map<String, ?> options) {
+        return active && from != null && from.level() == entity.level() ? CurioBeam.spawnEntities(from, to, color, radius, durationTicks, options) : 0;
     }
 
     public int countOtherEquipped(String tag) {

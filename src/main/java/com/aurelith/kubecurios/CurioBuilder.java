@@ -11,6 +11,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.function.Consumer;
+import java.util.function.Function;
 import net.minecraft.ChatFormatting;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
@@ -36,6 +37,9 @@ public final class CurioBuilder extends ItemBuilder {
     private final List<AttributeSpec> attributes = new ArrayList<>();
     private final List<HeldTooltip> heldTooltips = new ArrayList<>();
     private final List<Consumer<CurioTooltipContext>> dynamicTooltips = new ArrayList<>();
+    private @Nullable SlotGlow slotGlow;
+    private @Nullable SlotBadge slotBadge;
+    private @Nullable SlotBar slotBar;
     private final Map<EquipmentSlot, CurioArmorAppearance> armorAppearances = new EnumMap<>(EquipmentSlot.class);
     private @Nullable CurioItemAppearance itemAppearance;
     private Consumer<EquipContext> equipCallback;
@@ -102,6 +106,34 @@ public final class CurioBuilder extends ItemBuilder {
 
     public CurioBuilder dynamicTooltip(Consumer<CurioTooltipContext> callback) {
         dynamicTooltips.add(Objects.requireNonNull(callback));
+        return this;
+    }
+
+    public CurioBuilder slotGlow(int rgbColor) {
+        return slotGlow(rgbColor, "pulse");
+    }
+
+    public CurioBuilder slotGlow(int rgbColor, String mode) {
+        slotGlow = new SlotGlow(rgbColor, switch (mode.strip().toLowerCase(Locale.ROOT)) {
+            case "pulse" -> GlowMode.PULSE;
+            case "solid" -> GlowMode.SOLID;
+            case "ready" -> GlowMode.READY;
+            default -> throw new IllegalArgumentException("Unknown slot glow mode for " + id + ": " + mode);
+        });
+        return this;
+    }
+
+    public CurioBuilder slotBadge(Function<CurioSlotContext, Object> provider) {
+        return slotBadge(provider, 0xFFFFFF);
+    }
+
+    public CurioBuilder slotBadge(Function<CurioSlotContext, Object> provider, int rgbColor) {
+        slotBadge = new SlotBadge(Objects.requireNonNull(provider), rgbColor);
+        return this;
+    }
+
+    public CurioBuilder slotBar(Function<CurioSlotContext, Double> progressProvider, int rgbColor) {
+        slotBar = new SlotBar(Objects.requireNonNull(progressProvider), rgbColor);
         return this;
     }
 
@@ -312,7 +344,8 @@ public final class CurioBuilder extends ItemBuilder {
         Item item = new ScriptedCurioItem(properties, equipCallback, unequipCallback, combatEffects, List.copyOf(tooltips),
                 hideAttributes, Set.copyOf(slots), script, Map.copyOf(armorAppearances), itemAppearance,
                 hostileDetectionRangePercent, activeSkill, new CurioAggro.Rules(provokeRadius, Set.copyOf(ignoredHostileMobs)),
-                List.copyOf(heldTooltips), List.copyOf(dynamicTooltips));
+                List.copyOf(heldTooltips), List.copyOf(dynamicTooltips),
+                slotGlow == null && slotBadge == null && slotBar == null ? null : new SlotVisual(slotGlow, slotBadge, slotBar));
         slots.forEach(slot -> CurioSlotWhitelist.allow(slot, id));
         return item;
     }
@@ -320,6 +353,12 @@ public final class CurioBuilder extends ItemBuilder {
     private record AttributeSpec(Identifier id, double amount, AttributeModifier.Operation operation) {}
 
     record HeldTooltip(String key, Component title, List<Component> lines, @Nullable Consumer<CurioTooltipContext> callback) {}
+
+    enum GlowMode { SOLID, PULSE, READY }
+    record SlotGlow(int color, GlowMode mode) {}
+    record SlotBadge(Function<CurioSlotContext, Object> provider, int color) {}
+    record SlotBar(Function<CurioSlotContext, Double> provider, int color) {}
+    record SlotVisual(@Nullable SlotGlow glow, @Nullable SlotBadge badge, @Nullable SlotBar bar) {}
 
     /** Java-owned item ID and slot data; scripts do not have to inspect ItemStack wrappers. */
     public record EquipContext(LivingEntity entity, String slot, int index, String itemId) {}
@@ -340,6 +379,7 @@ public final class CurioBuilder extends ItemBuilder {
         private final List<HeldTooltip> heldTooltips;
         private final List<Consumer<CurioTooltipContext>> dynamicTooltips;
         private final boolean hasDynamicTooltips;
+        private final @Nullable SlotVisual slotVisual;
 
         private ScriptedCurioItem(Properties properties, Consumer<EquipContext> equipCallback,
                                   Consumer<EquipContext> unequipCallback, @Nullable CurioCombatEffects combatEffects,
@@ -347,7 +387,8 @@ public final class CurioBuilder extends ItemBuilder {
                                   @Nullable CurioScripts.Definition script, Map<EquipmentSlot, CurioArmorAppearance> armorAppearances,
                                   @Nullable CurioItemAppearance itemAppearance, double hostileDetectionRangePercent,
                                   @Nullable CurioActiveSkill activeSkill, CurioAggro.Rules aggroRules,
-                                  List<HeldTooltip> heldTooltips, List<Consumer<CurioTooltipContext>> dynamicTooltips) {
+                                  List<HeldTooltip> heldTooltips, List<Consumer<CurioTooltipContext>> dynamicTooltips,
+                                  @Nullable SlotVisual slotVisual) {
             super(properties);
             this.equipCallback = equipCallback;
             this.unequipCallback = unequipCallback;
@@ -364,6 +405,11 @@ public final class CurioBuilder extends ItemBuilder {
             this.heldTooltips = heldTooltips;
             this.dynamicTooltips = dynamicTooltips;
             this.hasDynamicTooltips = !dynamicTooltips.isEmpty() || heldTooltips.stream().anyMatch(section -> section.callback() != null);
+            this.slotVisual = slotVisual;
+        }
+
+        @Nullable SlotVisual slotVisual() {
+            return slotVisual;
         }
 
         List<HeldTooltip> heldTooltips() {
