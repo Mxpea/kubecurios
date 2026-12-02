@@ -59,7 +59,36 @@ StartupEvents.registry('item', event => {
 | `x, y, z` | 相对所选骨骼原点的偏移，以模型像素计，`16` 等于一格。人形模型坐标的 `+Y` 朝下、`-Z` 朝前。 |
 | `scale` | 正数缩放，例如 `0.4`。物品模型自己的 `fixed` 显示变换也会生效。 |
 
-默认复用物品自身的模型和贴图；想做有厚度的挂坠、戒指或护符，可为物品提供自定义模型，通过其 `fixed` 变换调整朝向。每件饰品只保留一次 `itemAppearance` 配置，重复调用以最后一次为准。两件挂件在同一个点可能重叠；需要同时显示时，在脚本里给它们不同偏移。
+五参数写法复用饰品自身的模型和贴图，重复调用仍以最后一次为准。想让一件饰品同时显示多个模型，使用下面的六参数写法。
+
+### 多模型独立挂点
+
+KubeCurios 1.3.1 起，`.itemAppearance(anchor, modelId, x, y, z, scale)` 每次追加一个挂件。每个挂件独立指定模型、骨骼、偏移和缩放，也可以在同一骨骼上挂多个模型。与五参数写法混用时，还会同时显示五参数设置的那一个本体挂件。
+
+```js
+StartupEvents.registry('item', event => {
+  event.create('kubejs:multi_mount_ring', 'kubecurios:curio')
+    .slot('ward_ring')
+    .displayName('多挂点戒指')
+    .texture('minecraft:item/redstone')
+    .itemAppearance('head', 'minecraft:amethyst_shard', 0, -10, 0, 0.35)
+    .itemAppearance('body', 'minecraft:redstone', 0, 5, -3.5, 0.4)
+    .itemAppearance('right_arm', 'minecraft:iron_ingot', -3, 4, 0, 0.35)
+})
+```
+
+`modelId` 是**客户端物品定义 ID**，不是几何模型路径或额外注册的物品。比如 `kubejs:wearables/arm_guard` 对应 `kubejs/assets/kubejs/items/wearables/arm_guard.json`，可引用导出的 `kubejs/assets/kubejs/models/item/arm_guard.json`：
+
+```json
+{
+  "model": {
+    "type": "minecraft:model",
+    "model": "kubejs:item/arm_guard"
+  }
+}
+```
+
+各模型可通过 `display.fixed` 独立微调朝向。指定模型只在佩戴渲染时使用，不改变背包、手持或展示框里的饰品本体外观。多个挂件位置重叠时，分别调整偏移。这里的骨骼是佩戴者的原版人形部位，不会加载模型文件自带的骨骼动画。
 
 ## 显示规则和排错
 

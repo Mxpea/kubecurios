@@ -42,6 +42,7 @@ public final class CurioBuilder extends ItemBuilder {
     private @Nullable SlotBar slotBar;
     private final Map<EquipmentSlot, CurioArmorAppearance> armorAppearances = new EnumMap<>(EquipmentSlot.class);
     private @Nullable CurioItemAppearance itemAppearance;
+    private final List<CurioItemAppearance> modelAppearances = new ArrayList<>();
     private Consumer<EquipContext> equipCallback;
     private Consumer<EquipContext> unequipCallback;
     private @Nullable CurioCombatEffects.HurtTrigger hurtTrigger;
@@ -93,6 +94,21 @@ public final class CurioBuilder extends ItemBuilder {
     public CurioBuilder itemAppearance(String anchor, double x, double y, double z, double scale) {
         itemAppearance = CurioItemAppearance.parse(anchor, x, y, z, scale);
         return this;
+    }
+
+    public CurioBuilder itemAppearance(String anchor, String modelId, double x, double y, double z, double scale) {
+        modelAppearances.add(CurioItemAppearance.parse(anchor, x, y, z, scale, Identifier.parse(modelId)));
+        return this;
+    }
+
+    private List<CurioItemAppearance> itemAppearances() {
+        if (itemAppearance == null) {
+            return List.copyOf(modelAppearances);
+        }
+        var appearances = new ArrayList<CurioItemAppearance>(modelAppearances.size() + 1);
+        appearances.add(itemAppearance);
+        appearances.addAll(modelAppearances);
+        return List.copyOf(appearances);
     }
 
     public CurioBuilder holdTooltip(String key, Component title, Component... lines) {
@@ -342,7 +358,7 @@ public final class CurioBuilder extends ItemBuilder {
             }
         }
         Item item = new ScriptedCurioItem(properties, equipCallback, unequipCallback, combatEffects, List.copyOf(tooltips),
-                hideAttributes, Set.copyOf(slots), script, Map.copyOf(armorAppearances), itemAppearance,
+                hideAttributes, Set.copyOf(slots), script, Map.copyOf(armorAppearances), itemAppearances(),
                 hostileDetectionRangePercent, activeSkill, new CurioAggro.Rules(provokeRadius, Set.copyOf(ignoredHostileMobs)),
                 List.copyOf(heldTooltips), List.copyOf(dynamicTooltips),
                 slotGlow == null && slotBadge == null && slotBar == null ? null : new SlotVisual(slotGlow, slotBadge, slotBar));
@@ -372,7 +388,7 @@ public final class CurioBuilder extends ItemBuilder {
         private final Set<String> slots;
         private final @Nullable CurioScripts.Definition script;
         private final Map<EquipmentSlot, CurioArmorAppearance> armorAppearances;
-        private final @Nullable CurioItemAppearance itemAppearance;
+        private final List<CurioItemAppearance> itemAppearances;
         private final double hostileDetectionRangePercent;
         private final @Nullable CurioActiveSkill activeSkill;
         private final CurioAggro.Rules aggroRules;
@@ -385,7 +401,7 @@ public final class CurioBuilder extends ItemBuilder {
                                   Consumer<EquipContext> unequipCallback, @Nullable CurioCombatEffects combatEffects,
                                   List<Component> combatTooltips, boolean hideAttributes, Set<String> slots,
                                   @Nullable CurioScripts.Definition script, Map<EquipmentSlot, CurioArmorAppearance> armorAppearances,
-                                  @Nullable CurioItemAppearance itemAppearance, double hostileDetectionRangePercent,
+                                  List<CurioItemAppearance> itemAppearances, double hostileDetectionRangePercent,
                                   @Nullable CurioActiveSkill activeSkill, CurioAggro.Rules aggroRules,
                                   List<HeldTooltip> heldTooltips, List<Consumer<CurioTooltipContext>> dynamicTooltips,
                                   @Nullable SlotVisual slotVisual) {
@@ -398,7 +414,7 @@ public final class CurioBuilder extends ItemBuilder {
             this.slots = slots;
             this.script = script;
             this.armorAppearances = armorAppearances;
-            this.itemAppearance = itemAppearance;
+            this.itemAppearances = itemAppearances;
             this.hostileDetectionRangePercent = hostileDetectionRangePercent;
             this.activeSkill = activeSkill;
             this.aggroRules = aggroRules;
@@ -465,8 +481,8 @@ public final class CurioBuilder extends ItemBuilder {
             return armorAppearances;
         }
 
-        @Nullable CurioItemAppearance itemAppearance() {
-            return itemAppearance;
+        List<CurioItemAppearance> itemAppearances() {
+            return itemAppearances;
         }
 
         @Override

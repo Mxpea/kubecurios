@@ -91,6 +91,7 @@ CurioScripts.define('moonforge:ward_ring', {
 - **盔甲式 `.armorAppearance(part, equipmentAssetId)`** 使用原版盔甲几何和 UV。交付 `equipment/<id>.json` 和 `textures/entity/equipment/<layer>/<id>.png`，按目标部位和实体提供 JSON 引用的层。参数传装备资源 ID。复用现有装备资源时确认其 ID 即可。
 - **挂件式 `.itemAppearance(...)`** 通过 Curios 渲染层使用饰品的普通物品模型，以 `fixed` 显示上下文挂到人形骨骼。自定义立体挂件可交付 Blockbench 导出的 **Java Block/Item JSON** 和 PNG，放进 `models/item/` 与 `textures/`。核对 `items/<id>.json` 到模型、贴图的引用，包括 KubeJS 生成的物品定义。需要背包图标和佩戴模型分别显示时，可由物品定义按 `display_context` 为 `fixed` 选模型，同时检查物品展示框等使用相同上下文的场景。
 - `.bbmodel`、`.blend`、`.glb`／`.gltf`、GeckoLib `.geo.json` 均不能直接交给这两个接口。若用户提供的是编辑源文件，确认由谁导出上述游戏资源。OBJ 需经 NeoForge 的物品模型加载器及物品定义引用，佩戴效果目前未实测，按当前目标版本验证后再承诺。
+- **同一饰品的多个挂件**：确认目标构建提供六参数 `.itemAppearance(anchor, modelId, x, y, z, scale)` 后，每个模型各写一条。`modelId` 指向自己的 `items/<path>.json`，不需要注册对应物品。模型只覆盖佩戴画面，不用为此改背包物品定义。五参数接口仍只保留最后一次声明的本体挂件，并可与显式模型并用。交付前分别核对每个挂点、模型 ID、缩放、偏移以及 `fixed` 变换。
 - 文件放在 `kubejs/assets/<namespace>/`，贴图引用核对大小写，`.texture('moonforge:item/ward_ring')` 省略扩展名。两种佩戴外观仅影响人形第三人称显示。Builder 和命名效果改动需重启，单改客户端资源可重载资源。
 
 [KubeCurios 佩戴外观 Wiki](https://github.com/Mxpea/kubecurios/blob/master/docs/wiki/Wearable-Appearance.md)

@@ -46,6 +46,7 @@ StartupEvents.registry('item', event => {
 | `.onUnequip(callback)` | 注册服务端功能槽的卸下回调。 |
 | `.armorAppearance(part, equipmentAssetId)` | 用原版盔甲层显示饰品外观。部位可选 `head`、`chest`、`legs`、`feet`。 |
 | `.itemAppearance(anchor, x, y, z, scale)` | 让 Curios 渲染层将物品模型挂在佩戴者的人形骨骼上。 |
+| `.itemAppearance(anchor, modelId, x, y, z, scale)` | 追加一个独立模型挂件。可重复调用，每个挂件各自跟随指定骨骼；`modelId` 指向 `assets/<namespace>/items/` 下的客户端物品定义。 |
 
 外观和装备属性互相独立。原版材质、自定义贴图、挂点和显示规则见[饰品佩戴外观](Wearable-Appearance.md)。
 

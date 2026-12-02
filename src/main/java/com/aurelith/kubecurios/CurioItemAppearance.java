@@ -1,9 +1,16 @@
 package com.aurelith.kubecurios;
 
-record CurioItemAppearance(Anchor anchor, float x, float y, float z, float scale) {
+import net.minecraft.resources.Identifier;
+import org.jetbrains.annotations.Nullable;
+
+record CurioItemAppearance(Anchor anchor, float x, float y, float z, float scale, @Nullable Identifier modelId) {
     enum Anchor { HEAD, BODY, LEFT_ARM, RIGHT_ARM, LEFT_LEG, RIGHT_LEG }
 
     static CurioItemAppearance parse(String part, double x, double y, double z, double scale) {
+        return parse(part, x, y, z, scale, null);
+    }
+
+    static CurioItemAppearance parse(String part, double x, double y, double z, double scale, @Nullable Identifier modelId) {
         var anchor = switch (part) {
             case "head" -> Anchor.HEAD;
             case "body" -> Anchor.BODY;
@@ -17,6 +24,6 @@ record CurioItemAppearance(Anchor anchor, float x, float y, float z, float scale
                 || !Float.isFinite((float) scale) || (float) scale <= 0) {
             throw new IllegalArgumentException("Curio item appearance requires finite offsets and a positive finite scale");
         }
-        return new CurioItemAppearance(anchor, (float) x, (float) y, (float) z, (float) scale);
+        return new CurioItemAppearance(anchor, (float) x, (float) y, (float) z, (float) scale, modelId);
     }
 }
