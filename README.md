@@ -85,6 +85,10 @@ CuriosWhitelist.allow('kubecurios_smoke_ring', 'minecraft:amethyst_shard')
 
 ## 编译和自动验证
 
+向 `master` 推送时，GitHub Actions 会比较推送前后的 `gradle.properties`：若 `mod_version` 变更且构建通过，就创建 `vX.Y.Z` 标签，并将对应的 `kubecurios-X.Y.Z.jar` 附到 [GitHub Release](https://github.com/Mxpea/kubecurios/releases)。普通提交和 PR 只构建，不发布；已发布的版本不会被覆盖。
+
+需要补发时，在 Actions 的 **Build** 工作流里选择 `master` 并点击 **Run workflow**。留空 `version` 会构建当前提交；填写已有标签的版本号（如 `1.3.1`）则按标签对应的提交重新构建，标签必须在 `master` 历史中且与该提交的 `mod_version` 一致。
+
 环境：Java 25、NeoForge `26.1.2.130`、KubeJS `26.1.2-8.0.8`、Rhino `2101.2.8-build.91`、Curios `15.0.0+26.1.2`。KubeJS `26.1.2-8.0.8` 在共用启动阶段会引用 `BATIcons`；虽然 KubeJS 的元数据把 Better Advanced Tooltips 标为客户端可选，本次实测专用服缺少它会启动失败。因此保留 `2601.1.0-build.11` 作为运行时前置。
 
 默认使用 Gradle 中的 Maven 坐标。也可以指定现有的 `mods` 目录，直接使用其中四个版本匹配的 JAR（识别诸如 `[犀牛] ` 的文件名前缀，不会拷贝或打包前置模组）：
