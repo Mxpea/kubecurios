@@ -1,6 +1,6 @@
 package com.aurelith.kubecurios.mixin;
 
-import com.aurelith.kubecurios.CurioAggro;
+import com.aurelith.kubecurios.combat.CurioAggro;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.ai.targeting.TargetingConditions;

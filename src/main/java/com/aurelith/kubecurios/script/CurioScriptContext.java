@@ -1,0 +1,194 @@
+package com.aurelith.kubecurios.script;
+
+import com.aurelith.kubecurios.combat.CurioAggro;
+import com.aurelith.kubecurios.curio.CurioEquipment;
+import com.aurelith.kubecurios.visual.CurioBeam;
+import com.aurelith.kubecurios.visual.CurioGlow;
+import dev.latvian.mods.rhino.BaseFunction;
+import dev.latvian.mods.rhino.Context;
+import dev.latvian.mods.rhino.CustomMember;
+import dev.latvian.mods.rhino.NativeJavaObject;
+import dev.latvian.mods.rhino.Scriptable;
+import dev.latvian.mods.rhino.ScriptRuntime;
+import dev.latvian.mods.rhino.type.TypeInfo;
+import dev.latvian.mods.rhino.util.CustomJavaToJsWrapper;
+import java.util.Map;
+import java.util.function.Consumer;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.resources.ResourceKey;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.damagesource.DamageSource;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.item.enchantment.EnchantmentHelper;
+import net.minecraft.world.phys.Vec3;
+import org.jetbrains.annotations.Nullable;
+
+public class CurioScriptContext implements CustomJavaToJsWrapper {
+    private final LivingEntity entity;
+    private final String itemId;
+    private final CurioEquipment.Slot source;
+    private final long equippedTicks;
+    private final Consumer<String> diagnostic;
+    private boolean active = true;
+    private boolean activation;
+
+    CurioScriptContext(LivingEntity entity, String itemId, CurioEquipment.Slot source, long equippedTicks,
+                       Consumer<String> diagnostic) {
+        this.entity = entity;
+        this.itemId = itemId;
+        this.source = source;
+        this.equippedTicks = equippedTicks;
+        this.diagnostic = diagnostic;
+    }
+
+    public LivingEntity entity() {
+        return entity;
+    }
+
+    public String itemId() {
+        return itemId;
+    }
+
+    void markActivation() {
+        activation = true;
+    }
+
+    /** Overrides this activation's cooldown before the built-in client sync. */
+    public boolean setActiveSkillCooldown(int ticks) {
+        if (ticks <= 0) {
+            throw new IllegalArgumentException("Active skill cooldown must be positive");
+        }
+        if (!active || !activation || !(entity instanceof ServerPlayer player) || !source.isCurrent(player)) {
+            return false;
+        }
+        var server = player.level().getServer();
+        CurioActiveSkill.setCooldownDeadline(player, itemId, server.overworld().getGameTime() + ticks);
+        return true;
+    }
+
+    public boolean commandSucceeds(String command) {
+        return active && CurioScriptCommands.run(entity, command, diagnostic).accepted();
+    }
+
+    public @Nullable Integer commandResult(String command) {
+        return active ? CurioScriptCommands.run(entity, command, diagnostic).result() : null;
+    }
+
+    public boolean setAggro(@Nullable LivingEntity mob, @Nullable LivingEntity target) {
+        return active && mob != null && mob.level() == entity.level() && CurioAggro.set(mob, target);
+    }
+
+    public boolean clearAggro(@Nullable LivingEntity mob, @Nullable LivingEntity target) {
+        return active && mob != null && mob.level() == entity.level() && CurioAggro.clear(mob, target);
+    }
+
+    /** Refreshes a private hostile-mob outline scoped to this equipped curio. */
+    public int glowNearbyHostiles(double radius, int rgbColor) {
+        return active && entity instanceof ServerPlayer viewer ? CurioGlow.scanHostiles(viewer, itemId, source, radius, rgbColor) : 0;
+    }
+
+    public int spawnBeam(Vec3 start, Vec3 end, int color, float radius, int durationTicks) {
+        return spawnBeam(start, end, color, radius, durationTicks, null);
+    }
+
+    public int spawnBeam(Vec3 start, Vec3 end, int color, float radius, int durationTicks, @Nullable Map<String, ?> options) {
+        return entity.level() instanceof ServerLevel level ? spawnBeam(level, start, end, color, radius, durationTicks, options) : 0;
+    }
+
+    public int spawnBeam(ServerLevel level, Vec3 start, Vec3 end, int color, float radius, int durationTicks) {
+        return spawnBeam(level, start, end, color, radius, durationTicks, null);
+    }
+
+    public int spawnBeam(ServerLevel level, Vec3 start, Vec3 end, int color, float radius, int durationTicks,
+                         @Nullable Map<String, ?> options) {
+        return active && level == entity.level() ? CurioBeam.spawn(level, start, end, color, radius, durationTicks, options) : 0;
+    }
+
+    public int spawnEntityBeam(Entity from, Entity to, int color, float radius, int durationTicks) {
+        return spawnEntityBeam(from, to, color, radius, durationTicks, null);
+    }
+
+    public int spawnEntityBeam(Entity from, Entity to, int color, float radius, int durationTicks, @Nullable Map<String, ?> options) {
+        return active && from != null && from.level() == entity.level() ? CurioBeam.spawnEntities(from, to, color, radius, durationTicks, options) : 0;
+    }
+
+    public int countOtherEquipped(String tag) {
+        if (!tag.startsWith("#")) {
+            throw new IllegalArgumentException("Expected an item tag, e.g. #mypack:blood_set");
+        }
+        return CurioEquipment.countOtherEquipped(entity, source, CurioScripts.parseId(tag.substring(1)));
+    }
+
+    /** Completed equipped ticks for this wearer and item ID, including past sessions. */
+    public long equippedTicks() {
+        return equippedTicks;
+    }
+
+    public @Nullable Integer maxDurability() {
+        int max = source.stack().getMaxDamage();
+        return max > 0 ? max : null;
+    }
+
+    public @Nullable Integer remainingDurability() {
+        var max = maxDurability();
+        return max == null ? null : Math.clamp(max - source.stack().getDamageValue(), 0, max);
+    }
+
+    public @Nullable Double remainingDurabilityPercent() {
+        var max = maxDurability();
+        return max == null ? null : remainingDurability() * 100.0 / max;
+    }
+
+    public int enchantmentLevel(String id) {
+        var key = ResourceKey.create(Registries.ENCHANTMENT, CurioScripts.parseId(id));
+        var enchantment = entity.level().registryAccess().lookupOrThrow(Registries.ENCHANTMENT).getOrThrow(key);
+        return EnchantmentHelper.getTagEnchantmentLevel(enchantment, source.stack());
+    }
+
+    void expire() {
+        active = false;
+    }
+
+    @Override
+    public Scriptable convertJavaToJs(Context context, Scriptable scope, TypeInfo type) {
+        return new ScriptContextWrapper(scope, this, type, context);
+    }
+
+    private static final class ScriptContextWrapper extends NativeJavaObject {
+        ScriptContextWrapper(Scriptable scope, CurioScriptContext value, TypeInfo type, Context context) {
+            super(scope, value, type, context);
+            // Return nullable numbers directly; reflection wraps boxed primitives as Java objects.
+            addCustomFunction("remainingDurability", TypeInfo.NONE, cx -> value.remainingDurability());
+            addCustomFunction("maxDurability", TypeInfo.NONE, cx -> value.maxDurability());
+            addCustomFunction("remainingDurabilityPercent", TypeInfo.NONE, cx -> value.remainingDurabilityPercent());
+            var commandResult = new BaseFunction() {
+                @Override
+                public Object call(Context cx, Scriptable scope, Scriptable self, Object[] args) {
+                    if (args.length != 1 || !(args[0] instanceof CharSequence command)) {
+                        throw ScriptRuntime.typeError(cx, "commandResult expects one command string");
+                    }
+                    return value.commandResult(command.toString());
+                }
+            };
+            commandResult.setParentScope(scope);
+            addCustomMember(new CustomMember("commandResult", TypeInfo.NONE, commandResult));
+        }
+    }
+
+    public static final class Combat extends CurioScriptContext {
+        private final CurioScriptRuntime.Damage damage;
+
+        Combat(LivingEntity entity, String itemId, CurioEquipment.Slot source, long equippedTicks,
+               Consumer<String> diagnostic, CurioScriptRuntime.Damage damage) {
+            super(entity, itemId, source, equippedTicks, diagnostic);
+            this.damage = damage;
+        }
+
+        public @Nullable LivingEntity attacker() { return damage.attacker(); }
+        public LivingEntity target() { return damage.target(); }
+        public DamageSource damageSource() { return damage.source(); }
+        public float damage() { return damage.amount(); }
+    }
+}

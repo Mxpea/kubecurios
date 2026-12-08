@@ -1,5 +1,9 @@
 package com.aurelith.kubecurios;
 
+import com.aurelith.kubecurios.curio.CurioBuilder;
+import com.aurelith.kubecurios.curio.CurioSlotTypeWrapper;
+import com.aurelith.kubecurios.curio.CurioSlotWhitelist;
+import com.aurelith.kubecurios.script.CurioScripts;
 import dev.latvian.mods.kubejs.plugin.KubeJSPlugin;
 import dev.latvian.mods.kubejs.registry.BuilderTypeRegistry;
 import dev.latvian.mods.kubejs.script.BindingRegistry;

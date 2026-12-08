@@ -1,5 +1,11 @@
 package com.aurelith.kubecurios;
 
+import com.aurelith.kubecurios.combat.CurioAggro;
+import com.aurelith.kubecurios.curio.CurioEquipment;
+import com.aurelith.kubecurios.curio.CurioSlot;
+import com.aurelith.kubecurios.script.CurioActiveSkill;
+import com.aurelith.kubecurios.visual.CurioBeam;
+import com.aurelith.kubecurios.visual.CurioGlow;
 import java.util.Map;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.Identifier;
@@ -17,6 +23,11 @@ public final class MyCuriosUtils {
     /** Checks active functional slots only, not cosmetics. */
     public static boolean isEquipped(LivingEntity entity, CurioSlot slot) {
         return CurioEquipment.hasActive(entity, slot.id());
+    }
+
+    /** Stored game-time deadline using the overworld clock, or 0 when no cooldown has been recorded. */
+    public static long activeSkillCooldownDeadline(ServerPlayer player, String itemId) {
+        return CurioActiveSkill.cooldownDeadline(player, itemId);
     }
 
     public static boolean setAggro(@Nullable LivingEntity mob, @Nullable LivingEntity target) {

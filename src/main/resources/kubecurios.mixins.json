@@ -3,6 +3,6 @@
   "minVersion": "0.8",
   "package": "com.aurelith.kubecurios.mixin",
   "mixins": ["LivingEntityVisibilityMixin", "TargetingConditionsMixin"],
-  "client": ["HumanoidArmorLayerMixin", "ItemCooldownOverlayMixin"],
+  "client": ["client.HumanoidArmorLayerMixin", "client.ItemCooldownOverlayMixin"],
   "injectors": { "defaultRequire": 1 }
 }

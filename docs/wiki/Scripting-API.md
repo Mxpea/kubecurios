@@ -41,6 +41,7 @@ StartupEvents.registry('item', event => {
 | `.slotGlow(rgb[, mode])` | 为物品格绘制常亮、呼吸或主动技能就绪边光。 |
 | `.slotBadge(provider[, rgb])` | 通过客户端回调绘制简短数字或文字角标。 |
 | `.slotBar(provider, rgb)` | 通过客户端回调绘制 `0–1` 进度的充能条。 |
+| `.hudDisplay()` | 让带主动技能、角标或充能条的饰品在佩戴时显示战斗 HUD 图标。默认关闭。 |
 | `.script(id)` | 为饰品绑定一个在启动脚本顶层注册的命名效果。 |
 | `.onEquip(callback)` | 注册服务端功能槽的装备回调。 |
 | `.onUnequip(callback)` | 注册服务端功能槽的卸下回调。 |
@@ -222,6 +223,18 @@ KubeCurios 1.3.0 起提供下列接口。它们只显示画面，不造成伤害
 
 两种 provider 接收 `CurioSlotContext`。与动态 Tooltip 一样，可用 `stack()`（副本）、`player()`（只读查询）、`equipped()`、`onCooldown()`、`cooldownProgress()`、`cooldownTicks()`，以及 `getInt/getDouble/getString/getBoolean(key, fallback)`。`clientTick()` 为当前会话的本地客户端 tick 计数。回调可在每帧运行，只适合快速读取和展示；不要在回调中扣资源或执行命令。只有使用 NeoForge 物品装饰器的界面才显示这些效果。
 
+### 战斗 HUD
+
+从 1.3.2 起，可在物品注册链上追加 `.hudDisplay()`。当前佩戴在启用功能格中的饰品如果配置了主动技能、`.slotBadge(...)` 或 `.slotBar(...)`，就会显示在 HUD 中。同款只显示一枚，并沿用物品格的冷却遮罩和装饰。显示使用客户端已有的装备和冷却数据。
+
+客户端配置文件 `config/kubecurios-client.toml` 默认将 HUD 放在左上角。`corner` 可选 `TOP_LEFT`、`TOP_RIGHT`、`BOTTOM_LEFT` 或 `BOTTOM_RIGHT`。将 `enabled` 改成 `false` 可以隐藏全部 HUD 图标。
+
+```toml
+[battleHud]
+enabled = true
+corner = "TOP_LEFT"
+```
+
 ### 示例：光束戒指
 
 把下面脚本放在 `kubejs/startup_scripts/`，在已经配置 [`ward_ring` 功能槽](Slot-Data-and-Whitelist.md#定义和分配新槽位)的世界重启并用 `/give @s kubejs:beam_ring` 获取。戴上后按 **V**，会产生只有佩戴者可见的光束。物品格的蓝色角标和充能条会继续显示；就绪边光在技能冷却期间隐藏，冷却结束后恢复。示例的能量值仅演示读取，不会因施放而消耗。
@@ -247,6 +260,7 @@ StartupEvents.registry('item', event => {
     .texture('minecraft:item/amethyst_shard')
     .script('kubejs:beam_flash')
     .activeSkillCooldown(100)
+    .hudDisplay()
     .slotGlow(0x40c0ff, 'ready')
     .slotBadge(ctx => ctx.getInt('energy', 3), 0x80deff)
     .slotBar(ctx => ctx.getInt('energy', 3) / 4, 0x40c0ff)
@@ -335,6 +349,8 @@ StartupEvents.registry('item', event => {
 ```
 
 `onActiveCommand` 在服务端以佩戴者为执行者、在其当前位置运行。使用命名效果时，可在 `CurioScripts.define` 中写 `onActivate(ctx)`，并用 `.activeSkillCooldown(200)` 设置冷却。同一件饰品同时声明命令与回调时，两者共用一次冷却，先运行命令。冷却从开始激活时计时，摘下重戴不会刷新。活着且处于非旁观模式的玩家可以激活技能。
+
+从 1.3.2 起，可在 `onActivate(ctx)` 中用 `ctx.setActiveSkillCooldown(ticks)` 覆盖本次激活的冷却，传入正整数 tick。成功时返回 `true`，冷却在回调结束后同步。`CuriosUtils.activeSkillCooldownDeadline(player, itemId)` 可在服务端读取该物品的冷却截止 tick，使用主世界的游戏时间。没有已记录的冷却时返回 `0`。已到期的记录仍可读取，判断是否在冷却时应与当前主世界游戏时间比较。
 
 主动技能冷却会在 Curios 槽位和普通物品栏中使用原版遮罩显示，同款饰品共享进度，重连后同步剩余时间。遮罩只用于显示主动技能，右键物品使用仍由原版自己的冷却判定。
 

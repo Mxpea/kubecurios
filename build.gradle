@@ -234,6 +234,28 @@ tasks.withType(JavaCompile).configureEach {
     options.encoding = 'UTF-8' // Use the UTF-8 charset for Java compilation
 }
 
+var commonJava = fileTree('src/main/java') {
+    include '**/*.java'
+    exclude 'com/aurelith/kubecurios/client/**', 'com/aurelith/kubecurios/mixin/client/**'
+}
+var checkClientReferences = tasks.register('checkClientReferences') {
+    inputs.files(commonJava).withPathSensitivity(PathSensitivity.RELATIVE)
+    doLast {
+        def clientReference = /\b(?:net\.minecraft\.client|net\.neoforged\.neoforge\.client|org\.lwjgl|com\.mojang\.blaze3d|com\.aurelith\.kubecurios\.(?:client|mixin\.client))\./
+        def violations = commonJava.files.collectMany { source ->
+            source.readLines('UTF-8').withIndex().findResults { line, index ->
+                (line =~ clientReference) ? "${source}:${index + 1}: ${line.trim()}" : null
+            }
+        }
+        if (!violations.isEmpty()) {
+            throw new GradleException('Client-only references in common sources:\n' + violations.sort().join('\n'))
+        }
+    }
+}
+tasks.named('compileJava') {
+    dependsOn checkClientReferences
+}
+
 // IDEA no longer automatically downloads sources/javadoc jars for dependencies, so we need to explicitly enable the behavior.
 idea {
     module {

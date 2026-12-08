@@ -1,6 +1,6 @@
 package com.aurelith.kubecurios.mixin;
 
-import com.aurelith.kubecurios.CurioDetection;
+import com.aurelith.kubecurios.combat.CurioDetection;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;

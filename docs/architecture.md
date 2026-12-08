@@ -73,3 +73,16 @@ StartupEvents.registry('item', event => {
 ## 实施顺序与验收
 
 先用 `runAttributeSmoke` 固定旧行为，再按[实现规格的实施顺序和验收表](implementation/curio-script-effects.md#实施顺序与验收)完成脚本效果。`.onHitCommand` 可作为独立的薄封装提交，不应挡住半血效果这条主线。新接口验收后再合入用户 Wiki。重连按现有手动验收保留；不要把 Minecraft 载入时的当前生命裁剪归入本次重构。
+## Java 包结构与物理端
+
+| 包 | 职责 |
+|---|---|
+| 根包 | NeoForge 入口、KubeJS 插件入口、`CuriosUtils` 全局绑定。 |
+| `curio` | 物品 Builder、装备查询、槽位白名单与累计佩戴时长。 |
+| `script` | 命名效果、回调上下文、命令执行和主动技能。 |
+| `combat` | 伤害、仇恨和察觉。 |
+| `visual` | 外观配置、视觉脚本上下文与公共端发包。 |
+| `client` | 按键、Tooltip、物品装饰、冷却遮罩和渲染。 |
+| `mixin` / `mixin.client` | 公共端与物理客户端的原版接入。 |
+
+客户端事件订阅使用 `Dist.CLIENT`，客户端 Mixin 由配置的 `client` 列表加载。`compileJava` 会先运行 `checkClientReferences`，检查公共源码是否引用了客户端包、Minecraft 客户端、NeoForge 客户端、Blaze3D 或 LWJGL。网络载荷定义保留在公共端，由 `client` 包独立注册接收器。
