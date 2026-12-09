@@ -1,6 +1,9 @@
 {
-  "key.categories.kubecurios.curios": "KubeCurios",
+  "key.category.kubecurios.curios": "KubeCurios",
   "key.kubecurios.activate_curios": "激活饰品技能",
+  "key.kubecurios.select_curio_skill": "选择饰品主动技能",
+  "kubecurios.skill_wheel.all": "全部饰品",
+  "kubecurios.skill_wheel.hint": "[滚轮] 切换  [松开] 确认",
   "kubecurios.tooltip.active_skill": "主动技能：%s",
   "kubecurios.tooltip.hold_key": "按住 %s 查看%s",
   "kubecurios.tooltip.modifier.shift": "Shift",

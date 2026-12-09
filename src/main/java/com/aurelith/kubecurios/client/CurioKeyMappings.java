@@ -21,6 +21,8 @@ public final class CurioKeyMappings {
             Identifier.fromNamespaceAndPath(KubeCurios.MODID, "curios"));
     private static final KeyMapping ACTIVATE = new KeyMapping(CurioActiveSkill.KEY_NAME, KeyConflictContext.IN_GAME,
             InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_V, CATEGORY);
+    private static final KeyMapping SELECT = new KeyMapping("key.kubecurios.select_curio_skill", KeyConflictContext.IN_GAME,
+            InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_LEFT_ALT, CATEGORY);
 
     private CurioKeyMappings() {}
 
@@ -28,6 +30,7 @@ public final class CurioKeyMappings {
     public static void register(RegisterKeyMappingsEvent event) {
         event.registerCategory(CATEGORY);
         event.register(ACTIVATE);
+        event.register(SELECT);
     }
 
     @SubscribeEvent
@@ -41,6 +44,17 @@ public final class CurioKeyMappings {
     }
 
     private static void handleInput(InputConstants.Key key, int action) {
+        if (SELECT.getKey().equals(key)) {
+            if (action == GLFW.GLFW_RELEASE) {
+                CurioSkillWheel.confirm();
+            } else {
+                SELECT.consumeClick();
+                if (action == GLFW.GLFW_PRESS && SELECT.isActiveAndMatches(key)) {
+                    CurioSkillWheel.open();
+                }
+            }
+            return;
+        }
         if (action == GLFW.GLFW_RELEASE || !ACTIVATE.isActiveAndMatches(key)) {
             return;
         }
@@ -52,9 +66,14 @@ public final class CurioKeyMappings {
         var connection = minecraft.getConnection();
         var player = minecraft.player;
         if (minecraft.screen != null || player == null || !player.isAlive() || player.isSpectator()
-                || connection == null || !connection.hasChannel(CurioActiveSkill.Activate.TYPE)) {
+                || connection == null || CurioSkillWheel.isOpen()) {
             return;
         }
-        ClientPacketDistributor.sendToServer(CurioActiveSkill.Activate.INSTANCE);
+        var selected = CurioSkillWheel.selected();
+        if (selected == null && connection.hasChannel(CurioActiveSkill.Activate.TYPE)) {
+            ClientPacketDistributor.sendToServer(CurioActiveSkill.Activate.INSTANCE);
+        } else if (selected != null && connection.hasChannel(CurioActiveSkill.ActivateSelected.TYPE)) {
+            ClientPacketDistributor.sendToServer(new CurioActiveSkill.ActivateSelected(selected));
+        }
     }
 }

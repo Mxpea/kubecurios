@@ -7,6 +7,7 @@ const $EquipmentFakePlayerFactory = Java.loadClass('net.neoforged.neoforge.commo
 const $EquipmentGameType = Java.loadClass('net.minecraft.world.level.GameType')
 const $EquipmentTargeting = Java.loadClass('net.minecraft.world.entity.ai.targeting.TargetingConditions')
 const $EquipmentActiveSkill = Java.loadClass('com.aurelith.kubecurios.script.CurioActiveSkill')
+const $SkillIdentifier = Java.loadClass('net.minecraft.resources.Identifier')
 const $AggroMemory = Java.loadClass('net.minecraft.world.entity.ai.memory.MemoryModuleType')
 const $AggroHurtByGoal = Java.loadClass('net.minecraft.world.entity.ai.goal.target.HurtByTargetGoal')
 const $GlowProfile = Java.loadClass('com.mojang.authlib.GameProfile')
@@ -414,6 +415,29 @@ function continueEquipmentChecks() {
       smokeCheck(CuriosUtils.spawnBeam(smoke.level, Vec3.ZERO, new Vec3(0, 4, 0), 0xffffff, -1, 20, { viewer: null }) === 0,
         'A missing private recipient must not fall back to broadcast')
       console.info('[KubeCurios visuals] PASS: slot DSL, beam script options and invalid endpoints')
+      break
+    case 13:
+      smoke.skillPlayer.removeTag('kc_active_command')
+      smoke.skillStacks.setStackInSlot(0, Item.of('kubecurios_smoke:shadow_ring'))
+      smoke.skillStacks.setStackInSlot(1, Item.of('kubecurios_smoke:beacon_ring'))
+      $EquipmentActiveSkill.activateSelected(smoke.skillPlayer, $SkillIdentifier.parse('kubecurios_smoke:shadow_ring'))
+      smokeCheck(smoke.skillPlayer.getPersistentData().getIntOr('kc_active_calls', 0) === 3, 'Selected skill did not activate')
+      smokeCheck(!smoke.skillPlayer.entityTags().contains('kc_active_command'), 'Single selection also activated another equipped item')
+      break
+    case 14:
+      $EquipmentActiveSkill.activateSelected(smoke.skillPlayer, $SkillIdentifier.parse('kubecurios_smoke:shadow_ring'))
+      smokeCheck(smoke.skillPlayer.getPersistentData().getIntOr('kc_active_calls', 0) === 3, 'Single selection bypassed its cooldown')
+      smokeCheck(!smoke.skillPlayer.entityTags().contains('kc_active_command'), 'Cooling selection fell back to all skills')
+      smoke.skillStacks.setStackInSlot(0, Item.of('minecraft:air'))
+      break
+    case 15:
+      $EquipmentActiveSkill.activateSelected(smoke.skillPlayer, $SkillIdentifier.parse('kubecurios_smoke:shadow_ring'))
+      smokeCheck(!smoke.skillPlayer.entityTags().contains('kc_active_command'), 'Unequipped selection fell back to all skills')
+      break
+    case 16:
+      $EquipmentActiveSkill.activate(smoke.skillPlayer)
+      smokeCheck(smoke.skillPlayer.entityTags().contains('kc_active_command'), 'All selection no longer activates equipped skills')
+      console.info('[KubeCurios skill wheel] PASS: single skill, cooldown, stale choice and all skills')
       return true
   }
   smoke.equipmentAt = wearer.tickCount + 5

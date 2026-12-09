@@ -47,6 +47,18 @@ public record CurioActiveSkill(@Nullable String command, int cooldownTicks) {
         }
     }
 
+    public record ActivateSelected(Identifier item) implements CustomPacketPayload {
+        public static final Type<ActivateSelected> TYPE = new Type<>(
+                Identifier.fromNamespaceAndPath(KubeCurios.MODID, "activate_selected_curio"));
+        static final StreamCodec<RegistryFriendlyByteBuf, ActivateSelected> CODEC = StreamCodec.composite(
+                Identifier.STREAM_CODEC, ActivateSelected::item, ActivateSelected::new);
+
+        @Override
+        public Type<ActivateSelected> type() {
+            return TYPE;
+        }
+    }
+
     public record Cooldown(Identifier item, int remainingTicks, int durationTicks) {
         static final StreamCodec<RegistryFriendlyByteBuf, Cooldown> CODEC = StreamCodec.composite(
                 Identifier.STREAM_CODEC, Cooldown::item,
@@ -78,6 +90,11 @@ public record CurioActiveSkill(@Nullable String command, int cooldownTicks) {
         registrar.playToServer(Activate.TYPE, StreamCodec.unit(Activate.INSTANCE), (payload, context) -> {
             if (context.player() instanceof ServerPlayer player) {
                 activate(player);
+            }
+        });
+        registrar.playToServer(ActivateSelected.TYPE, ActivateSelected.CODEC, (payload, context) -> {
+            if (context.player() instanceof ServerPlayer player) {
+                activateSelected(player, payload.item());
             }
         });
         registrar.playToClient(CooldownSync.TYPE, CooldownSync.CODEC);
@@ -121,6 +138,14 @@ public record CurioActiveSkill(@Nullable String command, int cooldownTicks) {
     }
 
     public static void activate(ServerPlayer player) {
+        activate(player, null);
+    }
+
+    public static void activateSelected(ServerPlayer player, Identifier item) {
+        activate(player, item.toString());
+    }
+
+    private static void activate(ServerPlayer player, @Nullable String selected) {
         var level = player.level();
         var server = level.getServer();
         if (!server.isSameThread() || !canActivate(player) || !CurioScriptRuntime.beginActivation(player)) {
@@ -130,6 +155,9 @@ public record CurioActiveSkill(@Nullable String command, int cooldownTicks) {
         long now = server.overworld().getGameTime();
         boolean started = false;
         for (var entry : new TreeMap<>(equipped).entrySet()) {
+            if (selected != null && !selected.equals(entry.getKey())) {
+                continue;
+            }
             if (!canActivate(player) || player.level() != level) {
                 break;
             }

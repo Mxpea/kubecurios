@@ -1,6 +1,9 @@
 {
-  "key.categories.kubecurios.curios": "KubeCurios",
+  "key.category.kubecurios.curios": "KubeCurios",
   "key.kubecurios.activate_curios": "Activate curio skills",
+  "key.kubecurios.select_curio_skill": "Select active curio skill",
+  "kubecurios.skill_wheel.all": "All curios",
+  "kubecurios.skill_wheel.hint": "[Scroll] Switch  [Release] Confirm",
   "kubecurios.tooltip.active_skill": "Active skill: %s",
   "kubecurios.tooltip.hold_key": "Hold %s to view %s",
   "kubecurios.tooltip.modifier.shift": "Shift",
