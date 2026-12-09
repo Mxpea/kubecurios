@@ -258,6 +258,82 @@ function startEquipmentChecks() {
   smokeCheck(smoke.enchanted.getDamageValue() === 96 && smoke.wearRing.getDamageValue() === 0, 'No return value should not spend durability')
 }
 
+const rpgHunter = 'kubecurios_smoke:rpg_hunter'
+const rpgWard = 'kubecurios_smoke:rpg_ward'
+
+function startRpgCombatChecks() {
+  const player = smoke.skillPlayer
+  const data = player.getPersistentData()
+  data.putInt('kc_rpg_hits', 0)
+  data.putInt('kc_rpg_kills', 0)
+  smoke.skillStacks.setStackInSlot(0, Item.of(rpgHunter))
+  smoke.skillStacks.setStackInSlot(1, Item.of(rpgHunter))
+  $EquipmentActiveSkill.activate(player)
+  smokeCheck(CuriosUtils.activeSkillCooldownDeadline(player, rpgHunter) > 0, 'RPG skill did not start a cooldown')
+
+  const target = $EntityType.ZOMBIE.create(smoke.level, $EntitySpawnReason.COMMAND)
+  scriptedHit(target, target.damageSources().playerAttack(player), 1)
+  smokeCheck(data.getIntOr('kc_rpg_hits', 0) === 1 && !player.entityTags().contains('kc_rpg_named_hit'),
+    'Inline hit should run once and override the named hit callback')
+  smokeCheck(data.getIntOr('kc_rpg_kills', 0) === 0, 'Nonlethal hit triggered a kill')
+  const arrow = $EntityType.ARROW.create(smoke.level, $EntitySpawnReason.COMMAND)
+  arrow.setOwner(player)
+  scriptedHit(target, target.damageSources().arrow(arrow, player), 100)
+  smokeCheck(!target.isAlive() && data.getIntOr('kc_rpg_hits', 0) === 2, 'Lethal projectile did not trigger onHit')
+  smokeCheck(data.getIntOr('kc_rpg_kills', 0) === 0, 'Kill callback ran before vanilla returned from damage')
+}
+
+function checkRpgDeathProtection() {
+  const player = smoke.skillPlayer
+  smokeCheck(player.getPersistentData().getIntOr('kc_rpg_kills', 0) === 1, 'Projectile kill did not count exactly once')
+  smokeCheck(player.entityTags().contains('kc_rpg_reset') && CuriosUtils.activeSkillCooldownDeadline(player, rpgHunter) === 0,
+    'Kill did not reset the source skill cooldown')
+  smokeCheck(!CuriosUtils.resetActiveSkillCooldown(player, rpgHunter), 'Reset reported a change for a ready skill')
+  $EquipmentActiveSkill.activate(player)
+  smokeCheck(CuriosUtils.activeSkillCooldownDeadline(player, rpgHunter) > 0, 'Skill remained unavailable after a reset')
+
+  const target = $EntityType.ZOMBIE.create(smoke.level, $EntitySpawnReason.COMMAND)
+  const stacks = target.getCapability($CuriosCapability.INVENTORY).getStacksHandler(smokeSlot).orElseThrow().getStacks()
+  stacks.setStackInSlot(0, Item.of(rpgWard))
+  stacks.setStackInSlot(1, Item.of(rpgWard))
+  const hand = Java.loadClass('net.minecraft.world.InteractionHand').MAIN_HAND
+  target.setItemInHand(hand, Item.of('minecraft:totem_of_undying'))
+  const source = target.damageSources().playerAttack(player)
+  const data = target.getPersistentData()
+  scriptedHit(target, source, 100)
+  smokeCheck(target.isAlive() && target.getItemInHand(hand).isEmpty() && data.getIntOr('kc_rpg_saves', 0) === 0,
+    'Native totem should take priority and keep the ring ready')
+  target.setAbsorptionAmount(0)
+  scriptedHit(target, source, 100)
+  near(target.getHealth(), 4, 'Inline fatal callback recovered health')
+  smokeCheck(data.getIntOr('kc_rpg_saves', 0) === 1, 'Two copies should not cause two saves')
+  stacks.setStackInSlot(0, Item.of(rpgWard))
+  stacks.setStackInSlot(1, Item.of('kubecurios_smoke:rpg_reserve'))
+  scriptedHit(target, source, 100)
+  near(target.getHealth(), 3, 'Named fallback fatal callback used its own cooldown')
+  smokeCheck(data.getIntOr('kc_rpg_saves', 0) === 1, 'Replacing a copy bypassed the fatal cooldown')
+  scriptedHit(target, source, 100)
+  smokeCheck(!target.isAlive(), 'Two cooling fatal callbacks prevented death')
+
+  const deathEvent = Java.loadClass('net.neoforged.neoforge.event.entity.living.LivingDeathEvent')
+  const lowest = Java.loadClass('net.neoforged.bus.api.EventPriority').LOWEST
+  const canceled = $EntityType.ZOMBIE.create(smoke.level, $EntitySpawnReason.COMMAND)
+  $SmokeNeoForge.EVENT_BUS['addListener(net.neoforged.bus.api.EventPriority,java.lang.Class,java.util.function.Consumer)'](lowest, deathEvent, event => {
+    if (event.getEntity().equals(canceled)) {
+      canceled.setHealth(5)
+      event.setCanceled(true)
+    }
+  })
+  scriptedHit(canceled, canceled.damageSources().playerAttack(player), 100)
+  near(canceled.getHealth(), 5, 'Later death listener canceled the death')
+
+  const bypass = $EntityType.ZOMBIE.create(smoke.level, $EntitySpawnReason.COMMAND)
+  const bypassStacks = bypass.getCapability($CuriosCapability.INVENTORY).getStacksHandler(smokeSlot).orElseThrow().getStacks()
+  bypassStacks.setStackInSlot(0, Item.of(rpgWard))
+  scriptedHit(bypass, bypass.damageSources().genericKill(), 100)
+  smokeCheck(!bypass.isAlive() && bypass.getPersistentData().getIntOr('kc_rpg_saves', 0) === 0, 'Bypass damage was prevented')
+}
+
 function continueEquipmentChecks() {
   const wearer = smoke.entity
   if (wearer.tickCount < smoke.equipmentAt) return false
@@ -438,6 +514,17 @@ function continueEquipmentChecks() {
       $EquipmentActiveSkill.activate(smoke.skillPlayer)
       smokeCheck(smoke.skillPlayer.entityTags().contains('kc_active_command'), 'All selection no longer activates equipped skills')
       console.info('[KubeCurios skill wheel] PASS: single skill, cooldown, stale choice and all skills')
+      break
+    case 17:
+      startRpgCombatChecks()
+      break
+    case 18:
+      checkRpgDeathProtection()
+      break
+    case 19:
+      smokeCheck(smoke.skillPlayer.getPersistentData().getIntOr('kc_rpg_kills', 0) === 2,
+        'Prevented deaths granted kill credit or a real kill was missed')
+      console.info('[KubeCurios RPG combat] PASS: hit, kill attribution, cooldown reset and fatal damage protection')
       return true
   }
   smoke.equipmentAt = wearer.tickCount + 5

@@ -30,6 +30,10 @@ public final class MyCuriosUtils {
         return CurioActiveSkill.cooldownDeadline(player, itemId);
     }
 
+    public static boolean resetActiveSkillCooldown(ServerPlayer player, String itemId) {
+        return CurioActiveSkill.resetCooldown(player, itemId);
+    }
+
     public static boolean setAggro(@Nullable LivingEntity mob, @Nullable LivingEntity target) {
         return CurioAggro.set(mob, target);
     }

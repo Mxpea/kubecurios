@@ -16,7 +16,8 @@ import net.minecraft.resources.Identifier;
 public final class CurioScripts {
     public enum Hook {
         OUTGOING("modifyOutgoingDamage"), INCOMING("modifyIncomingDamage"),
-        HURT("onHurt"), HIT("onHit"), MODIFIERS("equipmentModifiers"), TICK("onTick"), ACTIVATE("onActivate");
+        HURT("onHurt"), HIT("onHit"), KILL("onKill"), FATAL_DAMAGE("onFatalDamage"),
+        MODIFIERS("equipmentModifiers"), TICK("onTick"), ACTIVATE("onActivate");
 
         final String name;
 
@@ -25,8 +26,14 @@ public final class CurioScripts {
         }
     }
 
-    record Handler(Context context, Scriptable scope, Function function) {
-        Object invoke(CurioScriptContext argument) {
+    @FunctionalInterface
+    public interface Handler {
+        Object invoke(CurioScriptContext argument);
+    }
+
+    private record ScriptHandler(Context context, Scriptable scope, Function function) implements Handler {
+        @Override
+        public Object invoke(CurioScriptContext argument) {
             return context.callSync(function, scope, scope, new Object[]{context.wrap(scope, argument)});
         }
     }
@@ -108,7 +115,7 @@ public final class CurioScripts {
             if (!(handlers.get(context, hook.name, handlers) instanceof Function function)) {
                 throw new IllegalArgumentException("Curio script callback " + hook.name + " must be a function in " + id);
             }
-            callbacks.put(hook, new Handler(context, function.getParentScope(), function));
+            callbacks.put(hook, new ScriptHandler(context, function.getParentScope(), function));
         }
         if (callbacks.isEmpty()) {
             throw new IllegalArgumentException("Curio script needs at least one callback: " + id);

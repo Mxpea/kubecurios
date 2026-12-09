@@ -126,7 +126,7 @@ public final class CurioEquipment {
     }
 
     public static Map<String, Equipped> snapshot(LivingEntity wearer) {
-        return snapshot(wearer, item -> item.combatEffects() != null || item.script() != null);
+        return snapshot(wearer, CurioBuilder.ScriptedCurioItem::hasCombatEffects);
     }
 
     public static Map<String, Equipped> snapshot(LivingEntity wearer, Predicate<CurioBuilder.ScriptedCurioItem> filter) {

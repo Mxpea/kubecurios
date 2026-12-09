@@ -8,8 +8,16 @@ public final class CurioEffects {
     record DamageMultiplier(double factor) {}
     record Attribute(Identifier id, double amount, AttributeModifier.Operation operation) {}
     record DurabilityCost(int amount) {}
+    record DeathProtection(float health) {}
 
     private CurioEffects() {}
+
+    public static DeathProtection preventDeath(float health) {
+        if (!Float.isFinite(health) || health <= 0) {
+            throw new IllegalArgumentException("Curio death protection health must be finite and positive");
+        }
+        return new DeathProtection(health);
+    }
 
     public static DamageMultiplier multiplyDamage(double factor) {
         if (!Double.isFinite(factor) || factor < 0) {

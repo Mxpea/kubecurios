@@ -36,6 +36,22 @@ public record CurioActiveSkill(@Nullable String command, int cooldownTicks) {
         data.put(COOLDOWNS, deadlines);
     }
 
+    public static boolean resetCooldown(ServerPlayer player, String itemId) {
+        var id = Identifier.tryParse(itemId);
+        var server = player.level().getServer();
+        if (id == null || !server.isSameThread()) return false;
+
+        var data = player.getPersistentData();
+        var deadlines = data.getCompoundOrEmpty(COOLDOWNS);
+        String key = id.toString();
+        if (deadlines.getLongOr(key, 0) <= server.overworld().getGameTime()) return false;
+
+        deadlines.remove(key);
+        data.put(COOLDOWNS, deadlines);
+        syncCooldowns(player);
+        return true;
+    }
+
     public enum Activate implements CustomPacketPayload {
         INSTANCE;
 
@@ -113,7 +129,7 @@ public record CurioActiveSkill(@Nullable String command, int cooldownTicks) {
     }
 
     private static void syncCooldowns(ServerPlayer player) {
-        if (!player.connection.getConnection().isConnected()
+        if (player.connection == null || !player.connection.getConnection().isConnected()
                 || !NetworkRegistry.hasChannel(player.connection, CooldownSync.TYPE.id())) {
             return;
         }

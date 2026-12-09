@@ -75,6 +75,7 @@ public record CurioCombatEffects(@Nullable HurtTrigger hurtTrigger,
     public static void register(IEventBus gameBus) {
         gameBus.addListener(CurioCombatEffects::modifyDamage);
         gameBus.addListener(CurioCombatEffects::onHurt);
+        CurioDeathEffects.register(gameBus);
     }
 
     static void modifyDamage(LivingDamageEvent.Pre event) {

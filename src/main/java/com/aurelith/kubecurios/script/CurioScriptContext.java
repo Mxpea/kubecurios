@@ -68,6 +68,11 @@ public class CurioScriptContext implements CustomJavaToJsWrapper {
         return true;
     }
 
+    public boolean resetActiveSkillCooldown() {
+        return active && entity instanceof ServerPlayer player && source.isCurrent(player)
+                && CurioActiveSkill.resetCooldown(player, itemId);
+    }
+
     public boolean commandSucceeds(String command) {
         return active && CurioScriptCommands.run(entity, command, diagnostic).accepted();
     }
@@ -177,18 +182,29 @@ public class CurioScriptContext implements CustomJavaToJsWrapper {
         }
     }
 
-    public static final class Combat extends CurioScriptContext {
-        private final CurioScriptRuntime.Damage damage;
+    public static class CombatSource extends CurioScriptContext {
+        private final CurioScriptRuntime.CombatEvent event;
+
+        CombatSource(LivingEntity entity, String itemId, CurioEquipment.Slot source, long equippedTicks,
+                     Consumer<String> diagnostic, CurioScriptRuntime.CombatEvent event) {
+            super(entity, itemId, source, equippedTicks, diagnostic);
+            this.event = event;
+        }
+
+        public @Nullable LivingEntity attacker() { return event.attacker(); }
+        public LivingEntity target() { return event.target(); }
+        public DamageSource damageSource() { return event.source(); }
+    }
+
+    public static final class Combat extends CombatSource {
+        private final float amount;
 
         Combat(LivingEntity entity, String itemId, CurioEquipment.Slot source, long equippedTicks,
                Consumer<String> diagnostic, CurioScriptRuntime.Damage damage) {
-            super(entity, itemId, source, equippedTicks, diagnostic);
-            this.damage = damage;
+            super(entity, itemId, source, equippedTicks, diagnostic, damage);
+            amount = damage.amount();
         }
 
-        public @Nullable LivingEntity attacker() { return damage.attacker(); }
-        public LivingEntity target() { return damage.target(); }
-        public DamageSource damageSource() { return damage.source(); }
-        public float damage() { return damage.amount(); }
+        public float damage() { return amount; }
     }
 }

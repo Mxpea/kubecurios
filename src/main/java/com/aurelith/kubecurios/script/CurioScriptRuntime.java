@@ -33,8 +33,16 @@ import org.jetbrains.annotations.Nullable;
 public final class CurioScriptRuntime {
     private static final Map<MinecraftServer, ServerState> SERVERS = new IdentityHashMap<>();
 
-    public record Damage(@Nullable LivingEntity attacker, LivingEntity target, DamageSource source, float amount) {}
-    private record Diagnostic(String item, Identifier script, CurioScripts.Hook hook) {}
+    public sealed interface CombatEvent permits Damage, Death {
+        @Nullable LivingEntity attacker();
+        LivingEntity target();
+        DamageSource source();
+    }
+
+    public record Damage(@Nullable LivingEntity attacker, LivingEntity target, DamageSource source, float amount)
+            implements CombatEvent {}
+    public record Death(@Nullable LivingEntity attacker, LivingEntity target, DamageSource source) implements CombatEvent {}
+    private record Diagnostic(String item, String script, CurioScripts.Hook hook) {}
     private record ActiveCall(LivingEntity entity, String item, CurioScripts.Hook hook) {}
     private record ModifierKey(AttributeInstance instance, Identifier id, String item) {}
 
@@ -67,6 +75,25 @@ public final class CurioScriptRuntime {
         new TreeMap<>(equipped).forEach((item, curio) -> runAction(hook, wearer, item, curio, damage));
     }
 
+    public static void notifyKill(LivingEntity wearer, Death death, Map<String, CurioEquipment.Equipped> equipped) {
+        new TreeMap<>(equipped).forEach((item, curio) -> {
+            if (curio.source().isCurrent(wearer)) {
+                runAction(CurioScripts.Hook.KILL, wearer, item, curio, death);
+            }
+        });
+    }
+
+    public static @Nullable Float deathProtectionHealth(LivingEntity wearer, String item,
+                                                        CurioEquipment.Equipped curio, Death death) {
+        return invoke(CurioScripts.Hook.FATAL_DAMAGE, wearer, item, curio, death, result -> {
+            if (noResult(result)) return null;
+            if (Wrapper.unwrapped(result) instanceof CurioEffects.DeathProtection protection) {
+                return protection.health();
+            }
+            throw new IllegalArgumentException("Expected CurioEffects.preventDeath(...) or no result");
+        }, null);
+    }
+
     static boolean beginActivation(ServerPlayer player) {
         var server = player.level().getServer();
         var state = SERVERS.computeIfAbsent(server, ignored -> new ServerState());
@@ -76,7 +103,7 @@ public final class CurioScriptRuntime {
     }
 
     static void runAction(CurioScripts.Hook hook, LivingEntity wearer, String item,
-                                  CurioEquipment.Equipped curio, @Nullable Damage damage) {
+                                  CurioEquipment.Equipped curio, @Nullable CombatEvent damage) {
         invoke(hook, wearer, item, curio, damage, result -> {
             // Non-cost return values were previously ignored; keep existing callbacks compatible.
             if (Wrapper.unwrapped(result) instanceof CurioEffects.DurabilityCost cost) {
@@ -157,29 +184,36 @@ public final class CurioScriptRuntime {
     }
 
     private static <T> T invoke(CurioScripts.Hook hook, LivingEntity wearer, String item, CurioEquipment.Equipped curio,
-                                @Nullable Damage damage, Function<Object, T> readResult, T fallback) {
-        var script = curio.script();
-        if (script == null || !(wearer.level() instanceof ServerLevel level)) {
+                                @Nullable CombatEvent event, Function<Object, T> readResult, T fallback) {
+        if (!(wearer.level() instanceof ServerLevel level)) {
             return fallback;
         }
-        var handler = script.handlers().get(hook);
+        var handler = curio.item().inlineHandler(hook);
+        var script = curio.script();
+        String label = "builder";
         if (handler == null) {
-            return fallback;
+            if (script == null) return fallback;
+            handler = script.handlers().get(hook);
+            if (handler == null) return fallback;
+            label = script.id().toString();
         }
         var state = SERVERS.computeIfAbsent(level.getServer(), ignored -> new ServerState());
         var key = new ActiveCall(wearer, item, hook);
         if (!state.active.add(key)) {
             return fallback;
         }
-        var diagnostic = new Diagnostic(item, script.id(), hook);
+        var diagnostic = new Diagnostic(item, label, hook);
         Consumer<String> report = reason -> {
             if (state.logged.add(diagnostic)) {
-                KubeCurios.LOGGER.warn("Curio '{}' script '{}' callback {}: {}", item, script.id(), hook.name, reason);
+                KubeCurios.LOGGER.warn("Curio '{}' script '{}' callback {}: {}", item, diagnostic.script(), hook.name, reason);
             }
         };
         long ticks = CurioWearTime.get(wearer, item);
-        CurioScriptContext context = damage == null ? new CurioScriptContext(wearer, item, curio.source(), ticks, report)
-                : new CurioScriptContext.Combat(wearer, item, curio.source(), ticks, report, damage);
+        CurioScriptContext context = switch (event) {
+            case null -> new CurioScriptContext(wearer, item, curio.source(), ticks, report);
+            case Damage damage -> new CurioScriptContext.Combat(wearer, item, curio.source(), ticks, report, damage);
+            case Death death -> new CurioScriptContext.CombatSource(wearer, item, curio.source(), ticks, report, death);
+        };
         if (hook == CurioScripts.Hook.ACTIVATE) {
             context.markActivation();
         }

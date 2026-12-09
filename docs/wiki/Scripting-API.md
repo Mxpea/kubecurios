@@ -43,6 +43,10 @@ StartupEvents.registry('item', event => {
 | `.slotBar(provider, rgb)` | 通过客户端回调绘制 `0–1` 进度的充能条。 |
 | `.hudDisplay()` | 让带主动技能、角标或充能条的饰品在佩戴时显示战斗 HUD 图标。默认关闭。 |
 | `.script(id)` | 为饰品绑定一个在启动脚本顶层注册的命名效果。 |
+| `.onHit(callback)` | 造成实际生命伤害后运行装备回调，包括有明确射手的投射物。 |
+| `.onKill(callback)` | 归属于佩戴者的致死伤害完成死亡结算后运行装备回调。 |
+| `.onFatalDamage(callback)` / `.onFatalDamage(cooldownTicks, callback)` | 佩戴者将死亡时运行装备回调，可返回 `CurioEffects.preventDeath(health)`。 |
+| `.fatalDamageCooldown(ticks)` | 设置该饰品的免死冷却，适用于 Builder 和命名回调。默认 `6000` tick。 |
 | `.onEquip(callback)` | 注册服务端功能槽的装备回调。 |
 | `.onUnequip(callback)` | 注册服务端功能槽的卸下回调。 |
 | `.armorAppearance(part, equipmentAssetId)` | 用原版盔甲层显示饰品外观。部位可选 `head`、`chest`、`legs`、`feet`。 |
@@ -352,6 +356,8 @@ StartupEvents.registry('item', event => {
 
 从 1.3.2 起，可在 `onActivate(ctx)` 中用 `ctx.setActiveSkillCooldown(ticks)` 覆盖本次激活的冷却，传入正整数 tick。成功时返回 `true`，冷却在回调结束后同步。`CuriosUtils.activeSkillCooldownDeadline(player, itemId)` 可在服务端读取该物品的冷却截止 tick，使用主世界的游戏时间。没有已记录的冷却时返回 `0`。已到期的记录仍可读取，判断是否在冷却时应与当前主世界游戏时间比较。
 
+从 1.3.5 起，`ctx.resetActiveSkillCooldown()` 可重置当前回调来源饰品的主动技能冷却。服务端脚本也可以用 `CuriosUtils.resetActiveSkillCooldown(player, itemId)` 指定物品 ID。成功清除尚未结束的冷却时返回 `true`，并立刻同步客户端遮罩和 HUD。回调版本要求佩戴者为玩家，且来源格仍启用并持有原物品栈。
+
 主动技能冷却会在 Curios 槽位和普通物品栏中使用原版遮罩显示，同款饰品共享进度，重连后同步剩余时间。遮罩只用于显示主动技能，右键物品使用仍由原版自己的冷却判定。
 
 ### 主动技能轮盘
@@ -400,15 +406,34 @@ StartupEvents.registry('item', event => {
 | `modifyIncomingDamage` | 伤害结算前查询受害者的饰品。支持环境伤害，返回值与输出回调相同。 |
 | `onHurt` | 佩戴者被另一生物攻击、损失生命且存活后调用。 |
 | `onHit` | 归属于佩戴者的攻击使其他生物损失生命后调用，包括有明确射手的投射物及致命命中。 |
+| `onKill` | 致死伤害有明确的生物归属时，在死亡和掉落结算完后调用。保命成功、死亡被取消、无明确归属的环境伤害或自杀均跳过。 |
+| `onFatalDamage` | 佩戴者的生命降到零且原版图腾没有救下它时调用。返回 `CurioEffects.preventDeath(health)` 恢复指定点数的生命并取消死亡，空值表示跳过。 |
 | `equipmentModifiers` | 每 5 个实体 tick 刷新。返回 `CurioEffects.armor(amount)`、`CurioEffects.attribute(id, amount, operation)`、声明数组或空值。空值清除该脚本的临时属性。 |
 | `onTick` | 每 20 个实体 tick 调用，可用于定期效果。 |
 | `onActivate` | 玩家按主动技能键且饰品冷却就绪时执行。可返回 `CurioEffects.damageDurability(...)` 请求扣耐久。 |
 
-`ctx.entity()` 和 `ctx.itemId()` 分别返回佩戴者和完整物品 ID。战斗回调还可以调用 `ctx.attacker()`、`ctx.target()`、`ctx.damageSource()` 和 `ctx.damage()`。无生物归属时 `ctx.attacker()` 为 `null`。结算前回调读取同一次事件进入该阶段时的伤害，结算后回调读取实际生命伤害。脚本倍率在内置倍率之后相乘。
+`ctx.entity()` 和 `ctx.itemId()` 分别返回佩戴者和完整物品 ID。战斗回调还可以调用 `ctx.attacker()`、`ctx.target()` 和 `ctx.damageSource()`。无生物归属时 `ctx.attacker()` 为 `null`。伤害修改回调的 `ctx.damage()` 读取本次事件进入结算阶段时的数值，`onHit` 和 `onHurt` 的 `ctx.damage()` 读取实际生命伤害。脚本倍率在内置倍率之后相乘。
 
 `ctx.commandSucceeds(command)` 以佩戴者的身份和位置静默提交一条命令，只能在当前回调内调用。命令即时执行时按成功状态返回，显式 `return 0` 也可以成功。解析失败、被拒绝或即时失败会返回 `false`。如果命令已入队，方法立即返回 `true`，后续结果按原版队列处理。读取刚排队命令的副作用需要等外层命令执行完毕。
 
 临时属性使用稳定的修饰符 ID。切换条件、卸下饰品或停用槽位后，最迟在下一次 5-tick 刷新移除对应贡献。回调异常会按物品和回调限频记录，失效的 `equipmentModifiers` 会清理它此前添加的属性。动态属性的说明可以写进手工工具提示。
+
+### 命中、击杀与濒死保命
+
+`onHit`、`onKill`、`onFatalDamage` 既能写进 `CurioScripts.define(...)`，也能直接链在物品 Builder 上。同一回调同时配置时，Builder 上的定义优先。其它命名回调仍会正常运行。`onKill` 支持有明确射手的投射物，回调开始时来源物品必须仍在原来的启用功能格。
+
+`CurioEffects.preventDeath(health)` 接收有限且为正的生命点数，最终值受最大生命上限限制。原版手持图腾优先，能绕过无敌的伤害沿用原版规则。同一佩戴者的同款饰品共用一个免死冷却，成功保命才开始计时。该冷却独立保存，摘下重戴或玩家重生后会继续计时。多个饰品同时就绪时，按完整物品 ID 排序，第一件成功保命后停止。需要额外的药水效果或演出时可在回调内编写。
+
+```js
+StartupEvents.registry('item', event => {
+  event.create('bloodguard_ring', 'kubecurios:curio')
+    .slot('kubecurios_smoke_ring')
+    .onActiveCommand('effect give @s minecraft:strength 5 0 true', 200)
+    .onHit(ctx => ctx.entity().heal(ctx.damage() * 0.15))
+    .onKill(ctx => ctx.resetActiveSkillCooldown())
+    .onFatalDamage(1200, ctx => CurioEffects.preventDeath(6))
+})
+```
 
 ### 命令整数与装备状态
 
@@ -424,7 +449,7 @@ StartupEvents.registry('item', event => {
 
 同款饰品选用槽位 ID 和格索引最靠前的启用功能格作为来源。玩家统计直接使用 KubeJS，例如 `ctx.entity().stats.getJumps()` 或 `ctx.entity().stats.getItemsPickedUp('minecraft:amethyst_shard')`，调用前确认佩戴者是服务端玩家。
 
-`.maxDamage(128)` 可让饰品拥有耐久。`onTick`、`onHit`、`onHurt` 和 `onActivate` 可以返回 `CurioEffects.damageDurability(1)`，在回调结束后请求原版耐久结算。消耗只作用于仍在来源格、且仍启用的原物品栈，附魔减耗和破碎按原版规则处理。附魔允许列表、附魔台和铁砧的适配仍待实现。
+`.maxDamage(128)` 可让饰品拥有耐久。`onTick`、`onHit`、`onHurt`、`onKill` 和 `onActivate` 可以返回 `CurioEffects.damageDurability(1)`，在回调结束后请求原版耐久结算。消耗只作用于仍在来源格、且仍启用的原物品栈，附魔减耗和破碎按原版规则处理。附魔允许列表、附魔台和铁砧的适配仍待实现。
 
 **有耐久不等于自动扣耐久。** 要每 20 个实体 tick 请求扣 1 点，在 `onTick` 返回 `CurioEffects.damageDurability(1)`；想在造成实际生命伤害时扣损，就在 `onHit` 返回。只读 `ctx.equippedTicks()` 或 `ctx.remainingDurability()` 不会扣损。创造模式按原版规则免扣耐久。
 

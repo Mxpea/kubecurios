@@ -169,3 +169,21 @@ expectDefinitionError('Unknown Curio script callback', () => CurioScripts.define
 expectDefinitionError('must be a function', () => CurioScripts.define('kubecurios_smoke:bad', { onHit: true }))
 expectDefinitionError('at least one callback', () => CurioScripts.define('kubecurios_smoke:bad', {}))
 console.info('[KubeCurios script] PASS: invalid definitions rejected')
+
+CurioScripts.define('kubecurios_smoke:rpg_hunter', {
+  onHit(ctx) {
+    ctx.entity().addTag('kc_rpg_named_hit')
+  },
+  onKill(ctx) {
+    if (ctx.target().isAlive() || !ctx.attacker().equals(ctx.entity())) throw new Error('Wrong kill context')
+    const data = ctx.entity().getPersistentData()
+    data.putInt('kc_rpg_kills', data.getIntOr('kc_rpg_kills', 0) + 1)
+    if (ctx.resetActiveSkillCooldown()) ctx.entity().addTag('kc_rpg_reset')
+  }
+})
+
+CurioScripts.define('kubecurios_smoke:rpg_reserve', {
+  onFatalDamage(ctx) {
+    return CurioEffects.preventDeath(3)
+  }
+})

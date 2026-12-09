@@ -6,6 +6,7 @@ import com.aurelith.kubecurios.combat.CurioAggro;
 import com.aurelith.kubecurios.combat.CurioCombatEffects;
 import com.aurelith.kubecurios.script.CurioActiveSkill;
 import com.aurelith.kubecurios.script.CurioEffects;
+import com.aurelith.kubecurios.script.CurioScriptContext;
 import com.aurelith.kubecurios.script.CurioScripts;
 import com.aurelith.kubecurios.visual.CurioArmorAppearance;
 import com.aurelith.kubecurios.visual.CurioItemAppearance;
@@ -68,6 +69,8 @@ public final class CurioBuilder extends ItemBuilder {
     private final Map<CurioCombatEffects.DamageFilter, Double> damageByType = new LinkedHashMap<>();
     private boolean hideAttributes;
     private @Nullable Identifier scriptId;
+    private final Map<CurioScripts.Hook, CurioScripts.Handler> inlineHandlers = new EnumMap<>(CurioScripts.Hook.class);
+    private int fatalDamageCooldownTicks = 6000;
 
     public CurioBuilder(Identifier id) {
         super(id);
@@ -94,6 +97,37 @@ public final class CurioBuilder extends ItemBuilder {
             throw new IllegalArgumentException("Curio " + this.id + " already binds script " + scriptId);
         }
         scriptId = parsed;
+        return this;
+    }
+
+    public CurioBuilder onHit(Function<CurioScriptContext.Combat, Object> callback) {
+        return combatCallback(CurioScripts.Hook.HIT, CurioScriptContext.Combat.class, callback);
+    }
+
+    public CurioBuilder onKill(Function<CurioScriptContext.CombatSource, Object> callback) {
+        return combatCallback(CurioScripts.Hook.KILL, CurioScriptContext.CombatSource.class, callback);
+    }
+
+    public CurioBuilder onFatalDamage(Function<CurioScriptContext.CombatSource, Object> callback) {
+        return combatCallback(CurioScripts.Hook.FATAL_DAMAGE, CurioScriptContext.CombatSource.class, callback);
+    }
+
+    public CurioBuilder onFatalDamage(int cooldownTicks, Function<CurioScriptContext.CombatSource, Object> callback) {
+        return fatalDamageCooldown(cooldownTicks).onFatalDamage(callback);
+    }
+
+    public CurioBuilder fatalDamageCooldown(int ticks) {
+        if (ticks <= 0) {
+            throw new IllegalArgumentException("Curio fatal damage cooldown must be positive for " + id);
+        }
+        fatalDamageCooldownTicks = ticks;
+        return this;
+    }
+
+    private <T extends CurioScriptContext> CurioBuilder combatCallback(CurioScripts.Hook hook, Class<T> type,
+                                                                      Function<T, Object> callback) {
+        Objects.requireNonNull(callback, "Curio combat callback");
+        inlineHandlers.put(hook, context -> callback.apply(type.cast(context)));
         return this;
     }
 
@@ -379,7 +413,7 @@ public final class CurioBuilder extends ItemBuilder {
                 hostileDetectionRangePercent, activeSkill, new CurioAggro.Rules(provokeRadius, Set.copyOf(ignoredHostileMobs)),
                 List.copyOf(heldTooltips), List.copyOf(dynamicTooltips),
                 slotGlow == null && slotBadge == null && slotBar == null ? null : new SlotVisual(slotGlow, slotBadge, slotBar),
-                hudDisplay);
+                hudDisplay, Map.copyOf(inlineHandlers), fatalDamageCooldownTicks);
         slots.forEach(slot -> CurioSlotWhitelist.allow(slot, id));
         return item;
     }
@@ -415,6 +449,8 @@ public final class CurioBuilder extends ItemBuilder {
         private final boolean hasDynamicTooltips;
         private final @Nullable SlotVisual slotVisual;
         private final boolean showsOnHud;
+        private final Map<CurioScripts.Hook, CurioScripts.Handler> inlineHandlers;
+        private final int fatalDamageCooldownTicks;
 
         private ScriptedCurioItem(Properties properties, Consumer<EquipContext> equipCallback,
                                   Consumer<EquipContext> unequipCallback, @Nullable CurioCombatEffects combatEffects,
@@ -423,7 +459,8 @@ public final class CurioBuilder extends ItemBuilder {
                                   List<CurioItemAppearance> itemAppearances, double hostileDetectionRangePercent,
                                   @Nullable CurioActiveSkill activeSkill, CurioAggro.Rules aggroRules,
                                   List<HeldTooltip> heldTooltips, List<Consumer<CurioTooltipContext>> dynamicTooltips,
-                                  @Nullable SlotVisual slotVisual, boolean hudDisplay) {
+                                  @Nullable SlotVisual slotVisual, boolean hudDisplay,
+                                  Map<CurioScripts.Hook, CurioScripts.Handler> inlineHandlers, int fatalDamageCooldownTicks) {
             super(properties);
             this.equipCallback = equipCallback;
             this.unequipCallback = unequipCallback;
@@ -441,8 +478,26 @@ public final class CurioBuilder extends ItemBuilder {
             this.dynamicTooltips = dynamicTooltips;
             this.hasDynamicTooltips = !dynamicTooltips.isEmpty() || heldTooltips.stream().anyMatch(section -> section.callback() != null);
             this.slotVisual = slotVisual;
+            this.inlineHandlers = inlineHandlers;
+            this.fatalDamageCooldownTicks = fatalDamageCooldownTicks;
             this.showsOnHud = hudDisplay && (activeSkill != null || (slotVisual != null
                     && (slotVisual.badge() != null || slotVisual.bar() != null)));
+        }
+
+        public boolean hasCombatEffects() {
+            return combatEffects != null || script != null || !inlineHandlers.isEmpty();
+        }
+
+        public boolean hasHandler(CurioScripts.Hook hook) {
+            return inlineHandlers.containsKey(hook) || (script != null && script.handlers().containsKey(hook));
+        }
+
+        public @Nullable CurioScripts.Handler inlineHandler(CurioScripts.Hook hook) {
+            return inlineHandlers.get(hook);
+        }
+
+        public int fatalDamageCooldownTicks() {
+            return fatalDamageCooldownTicks;
         }
 
         public boolean showsOnHud() {

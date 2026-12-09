@@ -6,6 +6,7 @@ const $CuriosCapability = Java.loadClass('top.theillusivec4.curios.api.CuriosCap
 const $EntityType = Java.loadClass('net.minecraft.world.entity.EntityType')
 const $EntitySpawnReason = Java.loadClass('net.minecraft.world.entity.EntitySpawnReason')
 const $MobEffects = Java.loadClass('net.minecraft.world.effect.MobEffects')
+const $SmokeEquipmentSlot = Java.loadClass('net.minecraft.world.entity.EquipmentSlot')
 const $Attributes = Java.loadClass('net.minecraft.world.entity.ai.attributes.Attributes')
 const $TooltipContext = Java.loadClass('net.minecraft.world.item.Item$TooltipContext')
 const $TooltipFlag = Java.loadClass('net.minecraft.world.item.TooltipFlag')
@@ -54,6 +55,8 @@ ServerEvents.loaded(event => {
     smokeCheck(!CuriosUtils.isEquipped(entity, smokeSlot), 'Empty slot was reported as equipped')
     smokeCheck(entity.getMaxHealth() === 20, 'Expected base max health 20')
     smokeCheck(!stacks.insertItem(0, stone, true).isEmpty(), 'Inventory accepted stone')
+    // Keep sunlight from changing the zombie's exact health between assertions.
+    entity.setItemSlot($SmokeEquipmentSlot.HEAD, Item.of('minecraft:carved_pumpkin'))
     entity.setNoAi(true)
     entity.setNoGravity(true)
     entity.setInvulnerable(true)
