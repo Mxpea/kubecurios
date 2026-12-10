@@ -62,6 +62,7 @@ CurioScripts.define('moonforge:ward_ring', {
 ## 主动技能、察觉与仇恨（1.2.1）
 
 - **主动技能**在 `.script('<project>:<effect>')` 对应的 `CurioScripts.define(...)` 中写 `onActivate(ctx)`。玩家按默认 **V** 键，服务端检查已启用的功能格。同款物品每次按键最多激活一次，不同物品独立结算。`.activeSkillCooldown(200)` 是 200 tick，只有 `onActivate` 且省略设置时为 20 tick。若同时配置 `.onActiveCommand(command, ticks)`，命令先执行，两者共用冷却，使用最后一次设置的冷却值。
+- **调整主动技能冷却（1.3.5 起）**：`ctx.setActiveSkillCooldownPercent(50)` 设置剩余为本次总时长的一半，`ctx.setActiveSkillCooldownSeconds(2.5)` 设置剩余 2.5 秒。也可调用 `CuriosUtils` 的同名方法，前两项为玩家和物品 ID。`0` 清除，服务端会同步遮罩。
 - **冷却显示**复用原版遮罩，同款物品在 Curios 槽位和普通物品栏共享进度。摘戴不清除技能冷却，重连同步剩余时间。原版右键使用冷却独立结算。用真实客户端确认遮罩和进度，步骤见[联机验证](playtest.md#测什么怎么测)。
 - **察觉距离**用 `.hostileDetectionRangePercent(-40)` 将敌对怪物察觉佩戴玩家所用的原版可见度乘以 `0.6`。正值增大，保留潜行、隐身等原版修正。同款只算一次，不同物品的倍率相乘。测试使用基于原版可见度判定的怪物。
 - **持续仇恨**用 `.provokeNeutralMobs(12)` 激怒实际距离内可攻击佩戴者的原版 `NeutralMob`。半径为 `0–128` 格，`0` 关闭，每 10 个佩戴者 tick 扫描一次。多件取最大半径，跳过驯服和已有其他攻击目标的生物。离开范围或卸下后停止施加，已有怒气由原版 AI 处理。用 `.ignoreHostileMob('minecraft:zombie')` 或 `.ignoreHostileMob('#minecraft:skeletons')` 过滤指定类型的主动寻敌，可重复配置。过滤覆盖使用原版可见度战斗判定的敌对 AI，已有仇恨、反击及显式设定的目标仍可生效。这些被动效果读取启用的功能格。

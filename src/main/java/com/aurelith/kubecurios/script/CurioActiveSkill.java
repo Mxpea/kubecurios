@@ -7,7 +7,9 @@ import com.aurelith.kubecurios.curio.CurioEquipment;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.TreeMap;
+import java.util.function.IntUnaryOperator;
 import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.codec.ByteBufCodecs;
 import net.minecraft.network.codec.StreamCodec;
@@ -24,32 +26,78 @@ import org.jetbrains.annotations.Nullable;
 public record CurioActiveSkill(@Nullable String command, int cooldownTicks) {
     public static final String KEY_NAME = "key.kubecurios.activate_curios";
     private static final String COOLDOWNS = "kubecurios:active_skill_cooldowns";
+    private static final String DURATIONS = "kubecurios:active_skill_cooldown_durations";
+    private static final int TICKS_PER_SECOND = 20;
 
     public static long cooldownDeadline(ServerPlayer player, String itemId) {
         return player.getPersistentData().getCompoundOrEmpty(COOLDOWNS).getLongOr(itemId, 0);
     }
 
-    static void setCooldownDeadline(ServerPlayer player, String itemId, long deadline) {
-        var data = player.getPersistentData();
+    static void startCooldown(ServerPlayer player, String itemId, long now, int ticks) {
+        writeCooldown(player.getPersistentData(), itemId, now + ticks, ticks);
+    }
+
+    private static void writeCooldown(CompoundTag data, String itemId, long deadline, int duration) {
         var deadlines = data.getCompoundOrEmpty(COOLDOWNS);
-        deadlines.putLong(itemId, deadline);
+        var durations = data.getCompoundOrEmpty(DURATIONS);
+        if (duration > 0) {
+            deadlines.putLong(itemId, deadline);
+            durations.putInt(itemId, duration);
+        } else {
+            deadlines.remove(itemId);
+            durations.remove(itemId);
+        }
         data.put(COOLDOWNS, deadlines);
+        data.put(DURATIONS, durations);
     }
 
     public static boolean resetCooldown(ServerPlayer player, String itemId) {
-        var id = Identifier.tryParse(itemId);
+        return setRemaining(player, itemId, duration -> 0, true);
+    }
+
+    public static boolean setCooldownPercent(ServerPlayer player, String itemId, double percent, boolean sync) {
+        if (!Double.isFinite(percent) || percent < 0 || percent > 100) {
+            throw new IllegalArgumentException("Active skill cooldown percentage must be between 0 and 100");
+        }
+        return setRemaining(player, itemId,
+                duration -> percent == 0 ? 0 : Math.max(1, (int) Math.round(duration * percent / 100)), sync);
+    }
+
+    public static boolean setCooldownSeconds(ServerPlayer player, String itemId, double seconds, boolean sync) {
+        double ticks = seconds * TICKS_PER_SECOND;
+        if (!Double.isFinite(ticks) || ticks < 0 || ticks > Integer.MAX_VALUE) {
+            throw new IllegalArgumentException("Active skill cooldown seconds must convert to 0–2147483647 ticks");
+        }
+        return setRemaining(player, itemId, duration -> (int) Math.ceil(ticks), sync);
+    }
+
+    private static boolean setRemaining(ServerPlayer player, String itemId, IntUnaryOperator requested, boolean sync) {
         var server = player.level().getServer();
-        if (id == null || !server.isSameThread()) return false;
+        if (!server.isSameThread() || itemId == null) return false;
+        var id = Identifier.tryParse(itemId);
+        if (id == null || !(BuiltInRegistries.ITEM.getValue(id) instanceof CurioBuilder.ScriptedCurioItem item)) return false;
+        var skill = item.activeSkill();
+        if (skill == null) return false;
 
-        var data = player.getPersistentData();
-        var deadlines = data.getCompoundOrEmpty(COOLDOWNS);
         String key = id.toString();
-        if (deadlines.getLongOr(key, 0) <= server.overworld().getGameTime()) return false;
+        var data = player.getPersistentData();
+        long now = server.overworld().getGameTime();
+        int previous = remainingTicks(cooldownDeadline(player, key), now);
+        int duration = skill.cooldownDuration(data.getCompoundOrEmpty(DURATIONS), key, previous);
+        int remaining = requested.applyAsInt(duration);
+        if (remaining == previous) return false;
 
-        deadlines.remove(key);
-        data.put(COOLDOWNS, deadlines);
-        syncCooldowns(player);
+        writeCooldown(data, key, now + remaining, remaining == 0 ? 0 : Math.max(duration, remaining));
+        if (sync) syncCooldowns(player);
         return true;
+    }
+
+    private int cooldownDuration(CompoundTag durations, String itemId, int remaining) {
+        return remaining == 0 ? cooldownTicks : Math.max(remaining, durations.getIntOr(itemId, cooldownTicks));
+    }
+
+    private static int remainingTicks(long deadline, long now) {
+        return deadline <= now ? 0 : (int) Math.min(deadline - now, Integer.MAX_VALUE);
     }
 
     public enum Activate implements CustomPacketPayload {
@@ -133,20 +181,21 @@ public record CurioActiveSkill(@Nullable String command, int cooldownTicks) {
                 || !NetworkRegistry.hasChannel(player.connection, CooldownSync.TYPE.id())) {
             return;
         }
-        var deadlines = player.getPersistentData().getCompoundOrEmpty(COOLDOWNS);
+        var data = player.getPersistentData();
+        var deadlines = data.getCompoundOrEmpty(COOLDOWNS);
+        var durations = data.getCompoundOrEmpty(DURATIONS);
         long now = player.level().getServer().overworld().getGameTime();
         var cooldowns = new ArrayList<Cooldown>();
         for (String itemId : deadlines.keySet()) {
-            long deadline = deadlines.getLongOr(itemId, Long.MIN_VALUE);
-            if (deadline <= now) {
+            int remaining = remainingTicks(deadlines.getLongOr(itemId, 0), now);
+            if (remaining == 0) {
                 continue;
             }
             var id = Identifier.tryParse(itemId);
             if (id != null && BuiltInRegistries.ITEM.getValue(id) instanceof CurioBuilder.ScriptedCurioItem item) {
                 var skill = item.activeSkill();
                 if (skill != null) {
-                    int remaining = (int) Math.min(deadline - now, Integer.MAX_VALUE);
-                    cooldowns.add(new Cooldown(id, remaining, Math.max(remaining, skill.cooldownTicks)));
+                    cooldowns.add(new Cooldown(id, remaining, skill.cooldownDuration(durations, itemId, remaining)));
                 }
             }
         }
@@ -186,7 +235,7 @@ public record CurioActiveSkill(@Nullable String command, int cooldownTicks) {
             if (now < cooldownDeadline(player, item)) {
                 continue;
             }
-            setCooldownDeadline(player, item, now + skill.cooldownTicks);
+            startCooldown(player, item, now, skill.cooldownTicks);
             started = true;
             if (skill.command != null) {
                 CurioCombatEffects.runCommand(player, skill.command);

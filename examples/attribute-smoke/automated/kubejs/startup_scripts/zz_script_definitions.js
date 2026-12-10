@@ -171,6 +171,13 @@ expectDefinitionError('at least one callback', () => CurioScripts.define('kubecu
 console.info('[KubeCurios script] PASS: invalid definitions rejected')
 
 CurioScripts.define('kubecurios_smoke:rpg_hunter', {
+  onActivate(ctx) {
+    const player = ctx.entity()
+    if (!player.entityTags().contains('kc_cooldown_edit')) return
+    if (ctx.setActiveSkillCooldown(160) && ctx.setActiveSkillCooldownPercent(50) && ctx.setActiveSkillCooldownSeconds(2.5)) {
+      player.addTag('kc_cooldown_context')
+    }
+  },
   onHit(ctx) {
     ctx.entity().addTag('kc_rpg_named_hit')
   },

@@ -164,6 +164,7 @@ tasks.named('runAttributeSmoke').configure {
                 '[KubeCurios skill] PASS: hostile detection, active skill sources and cooldowns',
                 '[KubeCurios skill wheel] PASS: single skill, cooldown, stale choice and all skills',
                 '[KubeCurios RPG combat] PASS: hit, kill attribution, cooldown reset and fatal damage protection',
+                '[KubeCurios cooldown editing] PASS: remaining seconds, percentage and activation overrides',
                 '[KubeCurios aggro] PASS: Goal targeting, native anger, Brain memories and targeted clearing',
                 '[KubeCurios aggro] PASS: passive targeting exclusions, retaliation and provocation radius',
                 '[KubeCurios glow] PASS: viewer isolation, source expiry, removed targets and unequip cleanup',

@@ -334,6 +334,33 @@ function checkRpgDeathProtection() {
   smokeCheck(!bypass.isAlive() && bypass.getPersistentData().getIntOr('kc_rpg_saves', 0) === 0, 'Bypass damage was prevented')
 }
 
+function checkCooldownEditing() {
+  const player = smoke.skillPlayer
+  const deadline = () => CuriosUtils.activeSkillCooldownDeadline(player, rpgHunter)
+  smokeCheck(deadline() === 0, 'Kill should leave the skill ready before testing edits')
+  smokeCheck(CuriosUtils.setActiveSkillCooldownSeconds(player, rpgHunter, 2.5), 'Seconds failed to start a cooldown')
+  const now = deadline() - 50
+  smokeCheck(!CuriosUtils.setActiveSkillCooldownPercent(player, rpgHunter, 50), 'Unchanged percent should not report a change')
+  smokeCheck(CuriosUtils.setActiveSkillCooldownSeconds(player, rpgHunter, 12) && deadline() === now + 240,
+    'Seconds failed to extend the total duration')
+  smokeCheck(CuriosUtils.setActiveSkillCooldownPercent(player, rpgHunter, 50) && deadline() === now + 120,
+    'Percentage did not use the extended duration')
+  smokeCheck(CuriosUtils.setActiveSkillCooldownPercent(player, rpgHunter, 25) && deadline() === now + 60,
+    'Repeated percentage edits did not use the same total duration')
+  smokeCheck(CuriosUtils.setActiveSkillCooldownPercent(player, rpgHunter, 0) && deadline() === 0,
+    'Zero percent should clear the cooldown')
+  player.addTag('kc_cooldown_edit')
+  $EquipmentActiveSkill.activate(player)
+  smokeCheck(player.entityTags().contains('kc_cooldown_context') && deadline() === now + 50,
+    'Callback methods did not set 2.5 seconds of remaining cooldown')
+  smokeCheck(CuriosUtils.setActiveSkillCooldownPercent(player, rpgHunter, 50) && deadline() === now + 80,
+    'Percentage did not use the total duration overridden by onActivate')
+  smokeCheck(!CuriosUtils.setActiveSkillCooldownSeconds(player, 'minecraft:stone', 1), 'A non-skill item accepted a cooldown')
+  smokeCheck(CuriosUtils.setActiveSkillCooldownSeconds(player, rpgHunter, 0) && deadline() === 0,
+    'Zero seconds should clear the cooldown')
+  player.removeTag('kc_cooldown_edit')
+}
+
 function continueEquipmentChecks() {
   const wearer = smoke.entity
   if (wearer.tickCount < smoke.equipmentAt) return false
@@ -525,6 +552,8 @@ function continueEquipmentChecks() {
       smokeCheck(smoke.skillPlayer.getPersistentData().getIntOr('kc_rpg_kills', 0) === 2,
         'Prevented deaths granted kill credit or a real kill was missed')
       console.info('[KubeCurios RPG combat] PASS: hit, kill attribution, cooldown reset and fatal damage protection')
+      checkCooldownEditing()
+      console.info('[KubeCurios cooldown editing] PASS: remaining seconds, percentage and activation overrides')
       return true
   }
   smoke.equipmentAt = wearer.tickCount + 5

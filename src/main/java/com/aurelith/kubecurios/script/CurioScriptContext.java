@@ -64,8 +64,18 @@ public class CurioScriptContext implements CustomJavaToJsWrapper {
             return false;
         }
         var server = player.level().getServer();
-        CurioActiveSkill.setCooldownDeadline(player, itemId, server.overworld().getGameTime() + ticks);
+        CurioActiveSkill.startCooldown(player, itemId, server.overworld().getGameTime(), ticks);
         return true;
+    }
+
+    public boolean setActiveSkillCooldownPercent(double percent) {
+        return active && entity instanceof ServerPlayer player && source.isCurrent(player)
+                && CurioActiveSkill.setCooldownPercent(player, itemId, percent, !activation);
+    }
+
+    public boolean setActiveSkillCooldownSeconds(double seconds) {
+        return active && entity instanceof ServerPlayer player && source.isCurrent(player)
+                && CurioActiveSkill.setCooldownSeconds(player, itemId, seconds, !activation);
     }
 
     public boolean resetActiveSkillCooldown() {

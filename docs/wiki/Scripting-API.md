@@ -360,6 +360,15 @@ StartupEvents.registry('item', event => {
 
 主动技能冷却会在 Curios 槽位和普通物品栏中使用原版遮罩显示，同款饰品共享进度，重连后同步剩余时间。遮罩只用于显示主动技能，右键物品使用仍由原版自己的冷却判定。
 
+也可以设置主动技能的剩余冷却。回调内使用 `ctx` 操作来源饰品，通用服务端脚本使用 `CuriosUtils` 指定玩家和物品 ID。
+
+| 来源饰品 | 指定饰品 | 参数含义 |
+|---|---|---|
+| `ctx.setActiveSkillCooldownPercent(percent)` | `CuriosUtils.setActiveSkillCooldownPercent(player, itemId, percent)` | 当前总时长的剩余百分比。`50` 表示还剩一半，输入范围为 `0–100`。 |
+| `ctx.setActiveSkillCooldownSeconds(seconds)` | `CuriosUtils.setActiveSkillCooldownSeconds(player, itemId, seconds)` | 直接设置剩余秒数，可用小数，向上换算为游戏 tick。若剩余值超过当前总时长，总时长也会扩展。 |
+
+`0` 立即清除冷却。向就绪技能设置正值会开始计时，此时百分比以注册时的冷却时长为基准。`onActivate` 中用 `ctx.setActiveSkillCooldown(ticks)` 会覆盖本次冷却的总时长。只有实际改变剩余时间时，新方法才返回 `true` 并同步遮罩、HUD 和动态提示。激活回调内的修改随本次激活统一发包。
+
 ### 主动技能轮盘
 
 关闭界面后，按住 **左 Alt** 打开快捷栏上方的半轮盘。滚轮在「全部饰品」和已佩戴的主动技能之间循环，每次显示选中项及其附近的几个选项。选中项在细弧顶部放大并亮起菱形框，名称显示在弧下。配置了 `slotGlow` 的饰品沿用其颜色，其余饰品使用按物品 ID 分配的主题色。同款饰品只列一次，冷却中的饰品也可选择。可以在 Minecraft 的按键设置里重新绑定「选择饰品主动技能」。

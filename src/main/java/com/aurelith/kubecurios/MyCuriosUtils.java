@@ -30,6 +30,14 @@ public final class MyCuriosUtils {
         return CurioActiveSkill.cooldownDeadline(player, itemId);
     }
 
+    public static boolean setActiveSkillCooldownPercent(ServerPlayer player, String itemId, double percent) {
+        return CurioActiveSkill.setCooldownPercent(player, itemId, percent, true);
+    }
+
+    public static boolean setActiveSkillCooldownSeconds(ServerPlayer player, String itemId, double seconds) {
+        return CurioActiveSkill.setCooldownSeconds(player, itemId, seconds, true);
+    }
+
     public static boolean resetActiveSkillCooldown(ServerPlayer player, String itemId) {
         return CurioActiveSkill.resetCooldown(player, itemId);
     }
