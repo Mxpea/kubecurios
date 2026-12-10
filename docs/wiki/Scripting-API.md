@@ -47,6 +47,7 @@ StartupEvents.registry('item', event => {
 | `.onKill(callback)` | 归属于佩戴者的致死伤害完成死亡结算后运行装备回调。 |
 | `.onFatalDamage(callback)` / `.onFatalDamage(cooldownTicks, callback)` | 佩戴者将死亡时运行装备回调，可返回 `CurioEffects.preventDeath(health)`。 |
 | `.fatalDamageCooldown(ticks)` | 设置该饰品的免死冷却，适用于 Builder 和命名回调。默认 `6000` tick。 |
+| `.fatalDamagePriority(priority)` | 设置该饰品的免死优先级。默认 `0`，整数越大越先尝试。同级按完整物品 ID 的字典序尝试。 |
 | `.onEquip(callback)` | 注册服务端功能槽的装备回调。 |
 | `.onUnequip(callback)` | 注册服务端功能槽的卸下回调。 |
 | `.armorAppearance(part, equipmentAssetId)` | 用原版盔甲层显示饰品外观。部位可选 `head`、`chest`、`legs`、`feet`。 |
@@ -356,7 +357,7 @@ StartupEvents.registry('item', event => {
 
 从 1.3.2 起，可在 `onActivate(ctx)` 中用 `ctx.setActiveSkillCooldown(ticks)` 覆盖本次激活的冷却，传入正整数 tick。成功时返回 `true`，冷却在回调结束后同步。`CuriosUtils.activeSkillCooldownDeadline(player, itemId)` 可在服务端读取该物品的冷却截止 tick，使用主世界的游戏时间。没有已记录的冷却时返回 `0`。已到期的记录仍可读取，判断是否在冷却时应与当前主世界游戏时间比较。
 
-从 1.3.5 起，`ctx.resetActiveSkillCooldown()` 可重置当前回调来源饰品的主动技能冷却。服务端脚本也可以用 `CuriosUtils.resetActiveSkillCooldown(player, itemId)` 指定物品 ID。成功清除尚未结束的冷却时返回 `true`，并立刻同步客户端遮罩和 HUD。回调版本要求佩戴者为玩家，且来源格仍启用并持有原物品栈。
+从 1.3.5 起，`ctx.resetActiveSkillCooldown()` 可重置当前回调来源饰品的主动技能冷却。服务端脚本也可以用 `CuriosUtils.resetActiveSkillCooldown(player, itemId)` 指定物品 ID。成功清除尚未结束的冷却时返回 `true`。客户端遮罩和 HUD 会立即同步，在 `onActivate` 中则随本次激活统一同步。回调版本要求佩戴者为玩家，且来源格仍启用并持有原物品栈。
 
 主动技能冷却会在 Curios 槽位和普通物品栏中使用原版遮罩显示，同款饰品共享进度，重连后同步剩余时间。遮罩只用于显示主动技能，右键物品使用仍由原版自己的冷却判定。
 
@@ -431,7 +432,7 @@ StartupEvents.registry('item', event => {
 
 `onHit`、`onKill`、`onFatalDamage` 既能写进 `CurioScripts.define(...)`，也能直接链在物品 Builder 上。同一回调同时配置时，Builder 上的定义优先。其它命名回调仍会正常运行。`onKill` 支持有明确射手的投射物，回调开始时来源物品必须仍在原来的启用功能格。
 
-`CurioEffects.preventDeath(health)` 接收有限且为正的生命点数，最终值受最大生命上限限制。原版手持图腾优先，能绕过无敌的伤害沿用原版规则。同一佩戴者的同款饰品共用一个免死冷却，成功保命才开始计时。该冷却独立保存，摘下重戴或玩家重生后会继续计时。多个饰品同时就绪时，按完整物品 ID 排序，第一件成功保命后停止。需要额外的药水效果或演出时可在回调内编写。
+`CurioEffects.preventDeath(health)` 接收有限且为正的生命点数，最终值受最大生命上限限制。原版手持图腾优先，能绕过无敌的伤害沿用原版规则。同一佩戴者的同款饰品共用一个免死冷却，成功保命才开始计时。该冷却独立保存，摘下重戴或玩家重生后会继续计时。从 1.3.6 起，多个饰品同时就绪时，先按 `.fatalDamagePriority(priority)` 从高到低尝试。同级按完整物品 ID 的字典序尝试。默认优先级为 `0`，正数比默认优先，负数排在默认之后。回调跳过时继续尝试下一件，第一件成功保命后停止。需要额外的药水效果或演出时可在回调内编写。
 
 ```js
 StartupEvents.registry('item', event => {
@@ -440,6 +441,7 @@ StartupEvents.registry('item', event => {
     .onActiveCommand('effect give @s minecraft:strength 5 0 true', 200)
     .onHit(ctx => ctx.entity().heal(ctx.damage() * 0.15))
     .onKill(ctx => ctx.resetActiveSkillCooldown())
+    .fatalDamagePriority(10)
     .onFatalDamage(1200, ctx => CurioEffects.preventDeath(6))
 })
 ```

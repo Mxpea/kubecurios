@@ -3,7 +3,9 @@ package com.aurelith.kubecurios.combat;
 import com.aurelith.kubecurios.curio.CurioEquipment;
 import com.aurelith.kubecurios.script.CurioScriptRuntime;
 import com.aurelith.kubecurios.script.CurioScripts.Hook;
-import java.util.TreeMap;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.Map;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.tags.DamageTypeTags;
 import net.minecraft.world.entity.LivingEntity;
@@ -14,6 +16,11 @@ import net.neoforged.neoforge.event.entity.living.LivingDeathEvent;
 
 final class CurioDeathEffects {
     private static final String COOLDOWNS = "kubecurios:fatal_damage_cooldowns";
+
+    private static final Comparator<Map.Entry<String, CurioEquipment.Equipped>> FATAL_DAMAGE_ORDER = Comparator
+            .comparingInt((Map.Entry<String, CurioEquipment.Equipped> entry) -> entry.getValue().item().fatalDamagePriority())
+            .reversed()
+            .thenComparing(Map.Entry::getKey);
 
     private CurioDeathEffects() {}
 
@@ -42,7 +49,9 @@ final class CurioDeathEffects {
         var storage = wearer instanceof Player ? data.getCompoundOrEmpty(Player.PERSISTED_NBT_TAG) : data;
         var deadlines = storage.getCompoundOrEmpty(COOLDOWNS);
         long now = level.getServer().overworld().getGameTime();
-        for (var entry : new TreeMap<>(equipped).entrySet()) {
+        var candidates = new ArrayList<>(equipped.entrySet());
+        candidates.sort(FATAL_DAMAGE_ORDER);
+        for (var entry : candidates) {
             var item = entry.getKey();
             var curio = entry.getValue();
             if (now < deadlines.getLongOr(item, 0) || !curio.source().isCurrent(wearer)) {

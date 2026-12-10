@@ -80,7 +80,7 @@ public class CurioScriptContext implements CustomJavaToJsWrapper {
 
     public boolean resetActiveSkillCooldown() {
         return active && entity instanceof ServerPlayer player && source.isCurrent(player)
-                && CurioActiveSkill.resetCooldown(player, itemId);
+                && CurioActiveSkill.resetCooldown(player, itemId, !activation);
     }
 
     public boolean commandSucceeds(String command) {

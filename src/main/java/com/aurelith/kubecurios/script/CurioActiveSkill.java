@@ -52,7 +52,11 @@ public record CurioActiveSkill(@Nullable String command, int cooldownTicks) {
     }
 
     public static boolean resetCooldown(ServerPlayer player, String itemId) {
-        return setRemaining(player, itemId, duration -> 0, true);
+        return resetCooldown(player, itemId, true);
+    }
+
+    static boolean resetCooldown(ServerPlayer player, String itemId, boolean sync) {
+        return setRemaining(player, itemId, duration -> 0, sync);
     }
 
     public static boolean setCooldownPercent(ServerPlayer player, String itemId, double percent, boolean sync) {

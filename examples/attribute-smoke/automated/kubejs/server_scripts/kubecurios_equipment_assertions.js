@@ -334,6 +334,23 @@ function checkRpgDeathProtection() {
   smokeCheck(!bypass.isAlive() && bypass.getPersistentData().getIntOr('kc_rpg_saves', 0) === 0, 'Bypass damage was prevented')
 }
 
+function checkFatalDamageOrder(first, second, skip, expectedHealth, description) {
+  const target = $EntityType.ZOMBIE.create(smoke.level, $EntitySpawnReason.COMMAND)
+  const stacks = target.getCapability($CuriosCapability.INVENTORY).getStacksHandler(smokeSlot).orElseThrow().getStacks()
+  stacks.setStackInSlot(0, Item.of(`kubecurios_smoke:${first}`))
+  stacks.setStackInSlot(1, Item.of(`kubecurios_smoke:${second}`))
+  if (skip) target.addTag('kc_skip_priority')
+  scriptedHit(target, target.damageSources().fall(), 100)
+  near(target.getHealth(), expectedHealth, description)
+}
+
+function checkFatalDamagePriority() {
+  checkFatalDamageOrder('rpg_reserve', 'rpg_z_priority', false, 7, 'Positive priority wins over earlier ID')
+  checkFatalDamageOrder('rpg_a_priority', 'rpg_ward', false, 4, 'Default priority wins over negative priority')
+  checkFatalDamageOrder('rpg_ward', 'rpg_reserve', false, 3, 'Equal priorities use ascending ID, independent of slot order')
+  checkFatalDamageOrder('rpg_z_priority', 'rpg_reserve', true, 3, 'Declined high priority save falls through')
+}
+
 function checkCooldownEditing() {
   const player = smoke.skillPlayer
   const deadline = () => CuriosUtils.activeSkillCooldownDeadline(player, rpgHunter)
@@ -547,6 +564,8 @@ function continueEquipmentChecks() {
       break
     case 18:
       checkRpgDeathProtection()
+      checkFatalDamagePriority()
+      console.info('[KubeCurios fatal damage priority] PASS: signed priorities, ID ties and fallback')
       break
     case 19:
       smokeCheck(smoke.skillPlayer.getPersistentData().getIntOr('kc_rpg_kills', 0) === 2,
