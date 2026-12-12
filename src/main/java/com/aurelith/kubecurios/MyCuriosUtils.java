@@ -1,6 +1,7 @@
 package com.aurelith.kubecurios;
 
 import com.aurelith.kubecurios.combat.CurioAggro;
+import com.aurelith.kubecurios.combat.CurioFatalCooldown;
 import com.aurelith.kubecurios.curio.CurioEquipment;
 import com.aurelith.kubecurios.curio.CurioSlot;
 import com.aurelith.kubecurios.script.CurioActiveSkill;
@@ -36,6 +37,18 @@ public final class MyCuriosUtils {
 
     public static boolean setActiveSkillCooldownSeconds(ServerPlayer player, String itemId, double seconds) {
         return CurioActiveSkill.setCooldownSeconds(player, itemId, seconds, true);
+    }
+
+    public static int fatalDamageCooldownRemaining(LivingEntity entity, String itemId) {
+        return CurioFatalCooldown.remaining(entity, itemId);
+    }
+
+    public static boolean setFatalDamageCooldown(LivingEntity entity, String itemId, int ticks) {
+        return CurioFatalCooldown.set(entity, itemId, ticks);
+    }
+
+    public static boolean resetFatalDamageCooldown(LivingEntity entity, String itemId) {
+        return CurioFatalCooldown.set(entity, itemId, 0);
     }
 
     public static boolean resetActiveSkillCooldown(ServerPlayer player, String itemId) {

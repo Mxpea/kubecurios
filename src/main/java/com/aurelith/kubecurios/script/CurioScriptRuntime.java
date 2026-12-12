@@ -108,31 +108,34 @@ public final class CurioScriptRuntime {
     static void runAction(CurioScripts.Hook hook, LivingEntity wearer, String item,
                                   CurioEquipment.Equipped curio, @Nullable CombatEvent damage) {
         invoke(hook, wearer, item, curio, damage, result -> {
-            // Non-cost return values were previously ignored; keep existing callbacks compatible.
-            if (Wrapper.unwrapped(result) instanceof CurioEffects.DurabilityCost cost) {
-                curio.source().damage(wearer, cost.amount());
-                if (curio.source().stack().isEmpty() && wearer.level() instanceof ServerLevel level) {
-                    var equipped = CurioEquipment.snapshot(wearer);
-                    if (!equipped.containsKey(item)) {
-                        var state = SERVERS.get(level.getServer());
-                        var applied = state == null ? null : state.applied.get(wearer);
-                        if (applied != null) {
-                            applied.keySet().removeIf(key -> {
-                                if (!key.item.equals(item)) {
-                                    return false;
-                                }
-                                key.instance.removeModifier(key.id);
-                                return true;
-                            });
-                            if (applied.isEmpty()) {
-                                state.applied.remove(wearer);
+            applyDurabilityCost(wearer, item, curio, result);
+            return null;
+        }, null);
+    }
+
+    private static void applyDurabilityCost(LivingEntity wearer, String item, CurioEquipment.Equipped curio, Object result) {
+        if (curio.source().isCurrent(wearer) && Wrapper.unwrapped(result) instanceof CurioEffects.DurabilityCost cost) {
+            curio.source().damage(wearer, cost.amount());
+            if (curio.source().stack().isEmpty() && wearer.level() instanceof ServerLevel level) {
+                var equipped = CurioEquipment.snapshot(wearer);
+                if (!equipped.containsKey(item)) {
+                    var state = SERVERS.get(level.getServer());
+                    var applied = state == null ? null : state.applied.get(wearer);
+                    if (applied != null) {
+                        applied.keySet().removeIf(key -> {
+                            if (!key.item.equals(item)) {
+                                return false;
                             }
+                            key.instance.removeModifier(key.id);
+                            return true;
+                        });
+                        if (applied.isEmpty()) {
+                            state.applied.remove(wearer);
                         }
                     }
                 }
             }
-            return null;
-        }, null);
+        }
     }
 
     public static void register(IEventBus gameBus) {
@@ -250,7 +253,7 @@ public final class CurioScriptRuntime {
         };
         var context = new CurioScriptContext.CombatSource(wearer, item, curio.source(), CurioWearTime.get(wearer, item), report, death);
         try {
-            protection.onSuccess().accept(context);
+            applyDurabilityCost(wearer, item, curio, protection.onSuccess().apply(context));
         } catch (Exception exception) {
             if (state.exceptions.add(diagnostic)) KubeCurios.LOGGER.error("Curio '{}' post-protection callback failed", item, exception);
         } finally {

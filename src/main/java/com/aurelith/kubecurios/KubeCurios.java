@@ -5,6 +5,7 @@ import com.aurelith.kubecurios.combat.CurioFatalCooldown;
 import com.aurelith.kubecurios.curio.CurioSlotWhitelist;
 import com.aurelith.kubecurios.curio.CurioBuilder;
 import com.aurelith.kubecurios.script.CurioScripts;
+import java.util.ArrayList;
 import java.util.Comparator;
 import net.minecraft.core.registries.BuiltInRegistries;
 import com.aurelith.kubecurios.curio.CurioWearTime;
@@ -41,7 +42,7 @@ public class KubeCurios {
 
     private void validateSlots(ServerStartedEvent event) {
         CurioSlotWhitelist.validate();
-        var order = new java.util.ArrayList<CurioBuilder.ScriptedCurioItem>();
+        var order = new ArrayList<CurioBuilder.ScriptedCurioItem>();
         for (var item : BuiltInRegistries.ITEM) {
             if (item instanceof CurioBuilder.ScriptedCurioItem curio && curio.hasHandler(CurioScripts.Hook.FATAL_DAMAGE)) {
                 order.add(curio);

@@ -26,6 +26,7 @@ import net.neoforged.bus.api.EventPriority;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent;
+import net.neoforged.neoforge.client.event.ClientTickEvent;
 import net.neoforged.neoforge.client.network.event.RegisterClientPayloadHandlersEvent;
 import net.neoforged.neoforge.event.entity.player.ItemTooltipEvent;
 import org.lwjgl.glfw.GLFW;
@@ -66,9 +67,13 @@ public final class CurioTooltipInput {
     }
 
     @SubscribeEvent
-    public static void tick(net.neoforged.neoforge.client.event.ClientTickEvent.Post event) {
+    public static void tick(ClientTickEvent.Post event) {
         var client = Minecraft.getInstance();
-        if (client.level != null && !client.isPaused() && client.level.tickRateManager().runsNormally()) clientTick++;
+        if (!FATAL_COOLDOWNS.isEmpty() && client.level != null && !client.isPaused()
+                && client.level.tickRateManager().runsNormally()) {
+            clientTick++;
+            FATAL_COOLDOWNS.values().removeIf(end -> end <= clientTick);
+        }
     }
 
     @SubscribeEvent(priority = EventPriority.LOWEST)

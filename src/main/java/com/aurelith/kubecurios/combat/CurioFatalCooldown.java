@@ -1,11 +1,14 @@
 package com.aurelith.kubecurios.combat;
 
 import com.aurelith.kubecurios.KubeCurios;
+import com.aurelith.kubecurios.curio.CurioBuilder;
+import com.aurelith.kubecurios.script.CurioScripts;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.codec.ByteBufCodecs;
@@ -61,15 +64,22 @@ public final class CurioFatalCooldown {
     }
 
     public static int remaining(LivingEntity entity, String itemId) {
-        if (!(entity.level() instanceof ServerLevel level)) return 0;
+        if (entity == null || itemId == null || !(entity.level() instanceof ServerLevel level)) return 0;
+        var id = Identifier.tryParse(itemId);
+        if (id == null) return 0;
         long now = level.getServer().overworld().getGameTime();
-        long deadline = storage(entity).getCompoundOrEmpty(COOLDOWNS).getLongOr(itemId, 0);
+        long deadline = storage(entity).getCompoundOrEmpty(COOLDOWNS).getLongOr(id.toString(), 0);
         return deadline <= now ? 0 : (int) Math.min(Integer.MAX_VALUE, deadline - now);
     }
 
     public static boolean set(LivingEntity entity, String itemId, int ticks) {
         if (ticks < 0) throw new IllegalArgumentException("Fatal damage cooldown must be nonnegative");
-        if (!(entity.level() instanceof ServerLevel level) || !level.getServer().isSameThread()) return false;
+        if (entity == null || itemId == null || !(entity.level() instanceof ServerLevel level)
+                || !level.getServer().isSameThread()) return false;
+        var id = Identifier.tryParse(itemId);
+        if (id == null || !(BuiltInRegistries.ITEM.getValue(id) instanceof CurioBuilder.ScriptedCurioItem item)
+                || !item.hasHandler(CurioScripts.Hook.FATAL_DAMAGE)) return false;
+        itemId = id.toString();
         long now = level.getServer().overworld().getGameTime();
         var data = entity.getPersistentData();
         var storage = storage(entity);

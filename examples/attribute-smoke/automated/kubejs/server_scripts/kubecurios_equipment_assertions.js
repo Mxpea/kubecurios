@@ -353,6 +353,24 @@ function checkFatalDamageCallback() {
   smokeCheck(target.entityTags().contains('kc_post_protection'), 'Post protection callback did not run')
   scriptedHit(target, target.damageSources().fall(), 100)
   near(target.getHealth(), 6, 'Post callback reset the fatal cooldown')
+  const durable = $EntityType.ZOMBIE.create(smoke.level, $EntitySpawnReason.COMMAND)
+  const durableStacks = durable.getCapability($CuriosCapability.INVENTORY).getStacksHandler(smokeSlot).orElseThrow().getStacks()
+  durableStacks.setStackInSlot(0, Item.of('kubecurios_smoke:rpg_fatal_durability'))
+  scriptedHit(durable, durable.damageSources().fall(), 100)
+  near(durable.getHealth(), 6, 'Durable curio prevented death')
+  smokeCheck(durableStacks.getStackInSlot(0).getDamageValue() === 1, 'Post-success callback did not spend source durability')
+  const normalItem = 'kubecurios_smoke:appearance_probe'
+  smokeCheck(!CuriosUtils.setFatalDamageCooldown(target, normalItem, 40), 'Ordinary curio accepted a fatal cooldown')
+  smokeCheck(CuriosUtils.fatalDamageCooldownRemaining(target, normalItem) === 0, 'Ordinary curio stored a fatal cooldown')
+  smokeCheck(!target.getPersistentData().getCompoundOrEmpty('kubecurios:fatal_damage_cooldowns').contains(normalItem),
+    'Ordinary curio wrote an invalid cooldown key')
+  smokeCheck(!CuriosUtils.setFatalDamageCooldown(target, 'minecraft:stone', 40), 'Vanilla item accepted a fatal cooldown')
+  smokeCheck(!CuriosUtils.setFatalDamageCooldown(target, 'invalid id', 40), 'Invalid ID accepted a fatal cooldown')
+  smokeCheck(CuriosUtils.fatalDamageCooldownRemaining(target, null) === 0, 'Null ID must read as no cooldown')
+  smokeCheck(CuriosUtils.setFatalDamageCooldown(target, 'kubecurios_smoke:rpg_post_effect', 20), 'Global setter rejected a fatal curio')
+  smokeCheck(CuriosUtils.fatalDamageCooldownRemaining(target, 'kubecurios_smoke:rpg_post_effect') === 20, 'Global setter wrote wrong cooldown')
+  smokeCheck(CuriosUtils.resetFatalDamageCooldown(target, 'kubecurios_smoke:rpg_post_effect'), 'Global reset failed')
+  smokeCheck(CuriosUtils.fatalDamageCooldownRemaining(target, 'kubecurios_smoke:rpg_post_effect') === 0, 'Global reset left a cooldown')
   console.info('[KubeCurios fatal callback] PASS: post-success callback, game time and cooldown reset')
 }
 

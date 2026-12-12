@@ -1,6 +1,6 @@
 package com.aurelith.kubecurios.script;
 
-import java.util.function.Consumer;
+import java.util.function.Function;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.Identifier;
 import net.minecraft.world.entity.ai.attributes.AttributeModifier;
@@ -9,7 +9,7 @@ public final class CurioEffects {
     record DamageMultiplier(double factor) {}
     record Attribute(Identifier id, double amount, AttributeModifier.Operation operation) {}
     record DurabilityCost(int amount) {}
-    public record DeathProtection(float health, Consumer<CurioScriptContext.CombatSource> onSuccess) {}
+    public record DeathProtection(float health, Function<CurioScriptContext.CombatSource, Object> onSuccess) {}
 
     private CurioEffects() {}
 
@@ -20,7 +20,7 @@ public final class CurioEffects {
         return new DeathProtection(health, null);
     }
 
-    public static DeathProtection preventDeath(float health, Consumer<CurioScriptContext.CombatSource> onSuccess) {
+    public static DeathProtection preventDeath(float health, Function<CurioScriptContext.CombatSource, Object> onSuccess) {
         var protection = preventDeath(health);
         return new DeathProtection(protection.health(), java.util.Objects.requireNonNull(onSuccess, "onSuccess"));
     }

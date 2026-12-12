@@ -447,7 +447,7 @@ StartupEvents.registry('item', event => {
 })
 ```
 
-免死成功后的效果可以作为第二个参数传入，只有生命恢复、死亡事件取消后才调用。冷却在回调前生效。后续回调内可以操作冷却或执行命令。
+免死成功后的效果可以作为第二个参数传入，只有生命恢复、死亡事件取消后才调用。冷却在回调前生效。后续回调内可以操作冷却或执行命令。 `after` 回调可返回 `CurioEffects.damageDurability(amount)`，对仍在原启用功能格的来源饰品结算耐久。回调内必须使用传入的 `after`，外层 `ctx` 此时已经过期，相关操作会静默返回 `false`。
 
 ```js
 .onFatalDamage(1200, ctx => {
@@ -457,6 +457,8 @@ StartupEvents.registry('item', event => {
   })
 })
 ```
+
+服务端脚本还可使用 `CuriosUtils.fatalDamageCooldownRemaining(entity, itemId)` 读取剩余 tick，使用 `CuriosUtils.setFatalDamageCooldown(entity, itemId, ticks)` 设置，或使用 `CuriosUtils.resetFatalDamageCooldown(entity, itemId)` 清除。设置接口仅接受注册了免死回调的 KubeCurios 饰品 ID，非法或不支持的物品返回 `false`。
 
 `ctx.setFatalDamageCooldown(ticks)` 设置来源饰品的免死剩余时间，`ctx.resetFatalDamageCooldown()` 清除，`0` 也表示清除。在 `onFatalDamage` 内设置的时间只在该次免死成功后生效。其他有效回调里会立即修改，同款物品共享该佩戴者的冷却，跨重生保存。`ctx.gameTime()` 返回服务端主世界游戏 tick，可用于自定义持久时间。首次脚本回调异常会在服务端日志中以 ERROR 输出完整异常栈，同一物品、脚本和回调会去重，直至服务器停止。
 
