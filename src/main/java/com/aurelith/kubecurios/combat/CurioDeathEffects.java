@@ -9,14 +9,11 @@ import java.util.Map;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.tags.DamageTypeTags;
 import net.minecraft.world.entity.LivingEntity;
-import net.minecraft.world.entity.player.Player;
 import net.neoforged.bus.api.EventPriority;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.neoforge.event.entity.living.LivingDeathEvent;
 
 final class CurioDeathEffects {
-    private static final String COOLDOWNS = "kubecurios:fatal_damage_cooldowns";
-
     private static final Comparator<Map.Entry<String, CurioEquipment.Equipped>> FATAL_DAMAGE_ORDER = Comparator
             .comparingInt((Map.Entry<String, CurioEquipment.Equipped> entry) -> entry.getValue().item().fatalDamagePriority())
             .reversed()
@@ -45,32 +42,27 @@ final class CurioDeathEffects {
 
         var attacker = source.getEntity() instanceof LivingEntity living ? living : null;
         var death = new CurioScriptRuntime.Death(attacker, wearer, source);
-        var data = wearer.getPersistentData();
-        var storage = wearer instanceof Player ? data.getCompoundOrEmpty(Player.PERSISTED_NBT_TAG) : data;
-        var deadlines = storage.getCompoundOrEmpty(COOLDOWNS);
-        long now = level.getServer().overworld().getGameTime();
+
         var candidates = new ArrayList<>(equipped.entrySet());
         candidates.sort(FATAL_DAMAGE_ORDER);
         for (var entry : candidates) {
             var item = entry.getKey();
             var curio = entry.getValue();
-            if (now < deadlines.getLongOr(item, 0) || !curio.source().isCurrent(wearer)) {
+            if (CurioFatalCooldown.remaining(wearer, item) > 0 || !curio.source().isCurrent(wearer)) {
                 continue;
             }
             var recovery = CurioScriptRuntime.deathProtectionHealth(wearer, item, curio, death);
             if (wearer.isRemoved() || wearer.level() != level) return;
             if (recovery == null || !curio.source().isCurrent(wearer)) continue;
 
-            float health = Math.min(recovery, wearer.getMaxHealth());
+            float health = Math.min(recovery.protection().health(), wearer.getMaxHealth());
             if (!(health > 0)) continue;
 
-            deadlines.putLong(item, now + curio.item().fatalDamageCooldownTicks());
-            storage.put(COOLDOWNS, deadlines);
-            if (storage != data) {
-                data.put(Player.PERSISTED_NBT_TAG, storage);
-            }
+            int cooldown = recovery.cooldownTicks() == null ? curio.item().fatalDamageCooldownTicks() : recovery.cooldownTicks();
+            CurioFatalCooldown.set(wearer, item, cooldown);
             wearer.setHealth(health);
             event.setCanceled(true);
+            CurioScriptRuntime.notifyDeathProtection(wearer, item, curio, death, recovery.protection());
             return;
         }
     }

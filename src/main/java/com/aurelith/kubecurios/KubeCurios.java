@@ -1,7 +1,12 @@
 package com.aurelith.kubecurios;
 
 import com.aurelith.kubecurios.combat.CurioCombatEffects;
+import com.aurelith.kubecurios.combat.CurioFatalCooldown;
 import com.aurelith.kubecurios.curio.CurioSlotWhitelist;
+import com.aurelith.kubecurios.curio.CurioBuilder;
+import com.aurelith.kubecurios.script.CurioScripts;
+import java.util.Comparator;
+import net.minecraft.core.registries.BuiltInRegistries;
 import com.aurelith.kubecurios.curio.CurioWearTime;
 import com.aurelith.kubecurios.script.CurioActiveSkill;
 import com.aurelith.kubecurios.script.CurioScriptRuntime;
@@ -25,6 +30,7 @@ public class KubeCurios {
         CurioHudConfig.register(container);
         var gameBus = NeoForge.EVENT_BUS;
         CurioWearTime.register(modBus, gameBus);
+        CurioFatalCooldown.register(modBus, gameBus);
         CurioActiveSkill.register(modBus, gameBus);
         CurioGlow.register(modBus, gameBus);
         modBus.addListener(CurioBeam::registerPayload);
@@ -35,5 +41,15 @@ public class KubeCurios {
 
     private void validateSlots(ServerStartedEvent event) {
         CurioSlotWhitelist.validate();
+        var order = new java.util.ArrayList<CurioBuilder.ScriptedCurioItem>();
+        for (var item : BuiltInRegistries.ITEM) {
+            if (item instanceof CurioBuilder.ScriptedCurioItem curio && curio.hasHandler(CurioScripts.Hook.FATAL_DAMAGE)) {
+                order.add(curio);
+            }
+        }
+        order.sort(Comparator.comparingInt(CurioBuilder.ScriptedCurioItem::fatalDamagePriority).reversed()
+                .thenComparing(item -> BuiltInRegistries.ITEM.getKey(item).toString()));
+        LOGGER.info("Fatal damage priority order: {}", order.stream()
+                .map(item -> BuiltInRegistries.ITEM.getKey(item) + " (" + item.fatalDamagePriority() + ")").toList());
     }
 }

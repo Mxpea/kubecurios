@@ -56,7 +56,20 @@ StartupEvents.registry('item', event => {
   event.create('kubecurios_smoke:rpg_z_priority', 'kubecurios:curio')
     .slot('kubecurios_smoke_ring').fatalDamagePriority(10)
     .onFatalDamage(ctx => {
-      if (!ctx.entity().entityTags().contains('kc_skip_priority')) return CurioEffects.preventDeath(7)
+      if (ctx.entity().entityTags().contains('kc_skip_priority')) { ctx.setFatalDamageCooldown(999); return }
+      return CurioEffects.preventDeath(7)
+    })
+  event.create('kubecurios_smoke:rpg_post_effect', 'kubecurios:curio')
+    .slot('kubecurios_smoke_ring').fatalDamageCooldown(90)
+    .onFatalDamage(ctx => {
+      if (!ctx.setFatalDamageCooldown(45) || ctx.gameTime() <= 0) throw new Error('Fatal cooldown setup failed')
+      return CurioEffects.preventDeath(6, after => {
+        if (!after.entity().isAlive() || after.entity().getHealth() !== 6) throw new Error('Post callback ran too early')
+        after.entity().addTag('kc_post_protection')
+        const cooldown = Java.loadClass('com.aurelith.kubecurios.combat.CurioFatalCooldown')
+        if (cooldown.remaining(after.entity(), after.itemId()) !== 45) throw new Error('Fatal cooldown override was not applied')
+        if (!after.resetFatalDamageCooldown()) throw new Error('Post callback could not reset cooldown')
+      })
     })
   event.create('kubecurios_smoke:rpg_a_priority', 'kubecurios:curio')
     .slot('kubecurios_smoke_ring').fatalDamagePriority(-10)

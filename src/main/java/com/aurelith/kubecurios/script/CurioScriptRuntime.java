@@ -48,6 +48,7 @@ public final class CurioScriptRuntime {
 
     private static final class ServerState {
         final Set<Diagnostic> logged = new HashSet<>();
+        final Set<Diagnostic> exceptions = new HashSet<>();
         final Set<ActiveCall> active = new HashSet<>();
         final Map<LivingEntity, Map<ModifierKey, AttributeModifier>> applied = new IdentityHashMap<>();
         final Map<LivingEntity, Integer> lastActivation = new IdentityHashMap<>();
@@ -83,12 +84,14 @@ public final class CurioScriptRuntime {
         });
     }
 
-    public static @Nullable Float deathProtectionHealth(LivingEntity wearer, String item,
+    public record FatalResolution(CurioEffects.DeathProtection protection, @Nullable Integer cooldownTicks) {}
+
+    public static @Nullable FatalResolution deathProtectionHealth(LivingEntity wearer, String item,
                                                         CurioEquipment.Equipped curio, Death death) {
         return invoke(CurioScripts.Hook.FATAL_DAMAGE, wearer, item, curio, death, result -> {
             if (noResult(result)) return null;
-            if (Wrapper.unwrapped(result) instanceof CurioEffects.DeathProtection protection) {
-                return protection.health();
+            if (result instanceof FatalResolution resolution) {
+                return resolution;
             }
             throw new IllegalArgumentException("Expected CurioEffects.preventDeath(...) or no result");
         }, null);
@@ -217,11 +220,39 @@ public final class CurioScriptRuntime {
         if (hook == CurioScripts.Hook.ACTIVATE) {
             context.markActivation();
         }
+        if (hook == CurioScripts.Hook.FATAL_DAMAGE) context.markFatalDamage();
         try {
-            return readResult.apply(handler.invoke(context));
+            Object result = handler.invoke(context);
+            if (hook == CurioScripts.Hook.FATAL_DAMAGE && Wrapper.unwrapped(result) instanceof CurioEffects.DeathProtection protection) {
+                result = new FatalResolution(protection, context.pendingFatalCooldown());
+            }
+            return readResult.apply(result);
         } catch (Exception exception) {
-            report.accept(exception.toString());
+            if (state.exceptions.add(diagnostic)) {
+                KubeCurios.LOGGER.error("Curio '{}' script '{}' callback {} failed", item, diagnostic.script(), hook.name, exception);
+            }
             return fallback;
+        } finally {
+            context.expire();
+            state.active.remove(key);
+        }
+    }
+
+    public static void notifyDeathProtection(LivingEntity wearer, String item, CurioEquipment.Equipped curio,
+                                             Death death, CurioEffects.DeathProtection protection) {
+        if (protection.onSuccess() == null || !(wearer.level() instanceof ServerLevel level)) return;
+        var state = SERVERS.computeIfAbsent(level.getServer(), ignored -> new ServerState());
+        var key = new ActiveCall(wearer, item, CurioScripts.Hook.FATAL_DAMAGE);
+        if (!state.active.add(key)) return;
+        var diagnostic = new Diagnostic(item, "preventDeath.onSuccess", CurioScripts.Hook.FATAL_DAMAGE);
+        Consumer<String> report = reason -> {
+            if (state.logged.add(diagnostic)) KubeCurios.LOGGER.warn("Curio '{}' post-protection callback: {}", item, reason);
+        };
+        var context = new CurioScriptContext.CombatSource(wearer, item, curio.source(), CurioWearTime.get(wearer, item), report, death);
+        try {
+            protection.onSuccess().accept(context);
+        } catch (Exception exception) {
+            if (state.exceptions.add(diagnostic)) KubeCurios.LOGGER.error("Curio '{}' post-protection callback failed", item, exception);
         } finally {
             context.expire();
             state.active.remove(key);

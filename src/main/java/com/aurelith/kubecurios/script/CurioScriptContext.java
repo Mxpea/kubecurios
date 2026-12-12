@@ -1,6 +1,7 @@
 package com.aurelith.kubecurios.script;
 
 import com.aurelith.kubecurios.combat.CurioAggro;
+import com.aurelith.kubecurios.combat.CurioFatalCooldown;
 import com.aurelith.kubecurios.curio.CurioEquipment;
 import com.aurelith.kubecurios.visual.CurioBeam;
 import com.aurelith.kubecurios.visual.CurioGlow;
@@ -33,6 +34,8 @@ public class CurioScriptContext implements CustomJavaToJsWrapper {
     private final Consumer<String> diagnostic;
     private boolean active = true;
     private boolean activation;
+    private boolean fatalDamage;
+    private @Nullable Integer pendingFatalCooldown;
 
     CurioScriptContext(LivingEntity entity, String itemId, CurioEquipment.Slot source, long equippedTicks,
                        Consumer<String> diagnostic) {
@@ -81,6 +84,27 @@ public class CurioScriptContext implements CustomJavaToJsWrapper {
     public boolean resetActiveSkillCooldown() {
         return active && entity instanceof ServerPlayer player && source.isCurrent(player)
                 && CurioActiveSkill.resetCooldown(player, itemId, !activation);
+    }
+
+    public long gameTime() {
+        return entity.level() instanceof ServerLevel level ? level.getServer().overworld().getGameTime() : 0;
+    }
+
+    void markFatalDamage() { fatalDamage = true; }
+    @Nullable Integer pendingFatalCooldown() { return pendingFatalCooldown; }
+
+    public boolean setFatalDamageCooldown(int ticks) {
+        if (ticks < 0) throw new IllegalArgumentException("Fatal damage cooldown must be nonnegative");
+        if (!active || !(entity.level() instanceof ServerLevel) || !source.isCurrent(entity)) return false;
+        if (fatalDamage) {
+            pendingFatalCooldown = ticks;
+            return true;
+        }
+        return CurioFatalCooldown.set(entity, itemId, ticks);
+    }
+
+    public boolean resetFatalDamageCooldown() {
+        return setFatalDamageCooldown(0);
     }
 
     public boolean commandSucceeds(String command) {

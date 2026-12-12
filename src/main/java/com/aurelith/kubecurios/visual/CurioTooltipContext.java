@@ -11,7 +11,12 @@ import net.minecraft.world.item.ItemStack;
 /** Display state captured for one tooltip, with a mutable list of output lines. */
 public final class CurioTooltipContext {
     public record State(ItemStack stack, Player player, boolean equipped, int cooldownTicks, int cooldownDuration,
-                 long wearTicks, boolean advanced, Predicate<String> keyDown) {}
+                 long wearTicks, boolean advanced, Predicate<String> keyDown, int fatalCooldownTicks) {
+        public State(ItemStack stack, Player player, boolean equipped, int cooldownTicks, int cooldownDuration,
+                     long wearTicks, boolean advanced, Predicate<String> keyDown) {
+            this(stack, player, equipped, cooldownTicks, cooldownDuration, wearTicks, advanced, keyDown, 0);
+        }
+    }
 
     private final State state;
     private final List<Component> lines;
@@ -86,6 +91,10 @@ public final class CurioTooltipContext {
     public double cooldownSeconds() { return cooldownTicks() / 20.0; }
 
     public double cooldownProgress() { return item.cooldownProgress(); }
+
+    public int fatalDamageCooldownTicks() { return state.fatalCooldownTicks(); }
+    public double fatalDamageCooldownSeconds() { return fatalDamageCooldownTicks() / 20.0; }
+    public boolean onFatalDamageCooldown() { return fatalDamageCooldownTicks() > 0; }
 
     public long wearTicks() { return state.wearTicks(); }
     public long wearSeconds() { return wearTicks() / 20; }

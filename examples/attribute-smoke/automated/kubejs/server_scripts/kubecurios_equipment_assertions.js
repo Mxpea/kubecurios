@@ -344,11 +344,33 @@ function checkFatalDamageOrder(first, second, skip, expectedHealth, description)
   near(target.getHealth(), expectedHealth, description)
 }
 
+function checkFatalDamageCallback() {
+  const target = $EntityType.ZOMBIE.create(smoke.level, $EntitySpawnReason.COMMAND)
+  const stacks = target.getCapability($CuriosCapability.INVENTORY).getStacksHandler(smokeSlot).orElseThrow().getStacks()
+  stacks.setStackInSlot(0, Item.of('kubecurios_smoke:rpg_post_effect'))
+  scriptedHit(target, target.damageSources().fall(), 100)
+  near(target.getHealth(), 6, 'Post callback recovery')
+  smokeCheck(target.entityTags().contains('kc_post_protection'), 'Post protection callback did not run')
+  scriptedHit(target, target.damageSources().fall(), 100)
+  near(target.getHealth(), 6, 'Post callback reset the fatal cooldown')
+  console.info('[KubeCurios fatal callback] PASS: post-success callback, game time and cooldown reset')
+}
+
 function checkFatalDamagePriority() {
   checkFatalDamageOrder('rpg_reserve', 'rpg_z_priority', false, 7, 'Positive priority wins over earlier ID')
   checkFatalDamageOrder('rpg_a_priority', 'rpg_ward', false, 4, 'Default priority wins over negative priority')
   checkFatalDamageOrder('rpg_ward', 'rpg_reserve', false, 3, 'Equal priorities use ascending ID, independent of slot order')
   checkFatalDamageOrder('rpg_z_priority', 'rpg_reserve', true, 3, 'Declined high priority save falls through')
+  const target = $EntityType.ZOMBIE.create(smoke.level, $EntitySpawnReason.COMMAND)
+  const stacks = target.getCapability($CuriosCapability.INVENTORY).getStacksHandler(smokeSlot).orElseThrow().getStacks()
+  stacks.setStackInSlot(0, Item.of('kubecurios_smoke:rpg_z_priority'))
+  stacks.setStackInSlot(1, Item.of('kubecurios_smoke:rpg_reserve'))
+  target.addTag('kc_skip_priority')
+  scriptedHit(target, target.damageSources().fall(), 100)
+  near(target.getHealth(), 3, 'Declined callback allowed fallback')
+  target.removeTag('kc_skip_priority')
+  scriptedHit(target, target.damageSources().fall(), 100)
+  near(target.getHealth(), 7, 'Declined callback did not persist its cooldown override')
 }
 
 function checkCooldownEditing() {
@@ -565,6 +587,7 @@ function continueEquipmentChecks() {
     case 18:
       checkRpgDeathProtection()
       checkFatalDamagePriority()
+      checkFatalDamageCallback()
       console.info('[KubeCurios fatal damage priority] PASS: signed priorities, ID ties and fallback')
       break
     case 19:

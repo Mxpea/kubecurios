@@ -1,6 +1,7 @@
 package com.aurelith.kubecurios.client;
 
 import com.aurelith.kubecurios.KubeCurios;
+import com.aurelith.kubecurios.combat.CurioFatalCooldown;
 import com.aurelith.kubecurios.MyCuriosUtils;
 import com.aurelith.kubecurios.curio.CurioBuilder;
 import com.aurelith.kubecurios.curio.CurioEquipment;
@@ -33,6 +34,8 @@ import org.lwjgl.glfw.GLFW;
 public final class CurioTooltipInput {
     private static final Map<String, Optional<TooltipKey>> KEYS = new HashMap<>();
     private static final Map<String, CurioWearTime.DisplayTime> WEAR_TIMES = new HashMap<>();
+    private static final Map<String, Long> FATAL_COOLDOWNS = new HashMap<>();
+    private static long clientTick;
     private static final Set<Diagnostic> LOGGED = new HashSet<>();
 
     private record Diagnostic(String item, String exceptionType, String message) {}
@@ -41,6 +44,10 @@ public final class CurioTooltipInput {
 
     @SubscribeEvent
     public static void registerPayload(RegisterClientPayloadHandlersEvent event) {
+        event.register(CurioFatalCooldown.Sync.TYPE, (packet, context) -> {
+            FATAL_COOLDOWNS.clear();
+            for (var entry : packet.items()) FATAL_COOLDOWNS.put(entry.itemId(), clientTick + entry.remainingTicks());
+        });
         event.register(CurioWearTime.Sync.TYPE, (packet, context) -> {
             WEAR_TIMES.clear();
             for (var entry : packet.items()) {
@@ -52,8 +59,16 @@ public final class CurioTooltipInput {
     @SubscribeEvent
     public static void onLogout(ClientPlayerNetworkEvent.LoggingOut event) {
         WEAR_TIMES.clear();
+        FATAL_COOLDOWNS.clear();
+        clientTick = 0;
         LOGGED.clear();
         KEYS.clear();
+    }
+
+    @SubscribeEvent
+    public static void tick(net.neoforged.neoforge.client.event.ClientTickEvent.Post event) {
+        var client = Minecraft.getInstance();
+        if (client.level != null && !client.isPaused() && client.level.tickRateManager().runsNormally()) clientTick++;
     }
 
     @SubscribeEvent(priority = EventPriority.LOWEST)
@@ -73,7 +88,8 @@ public final class CurioTooltipInput {
             long wearTicks = wear == null || client.level == null ? 0 : wear.ticksAt(client.level.getGameTime());
             state = new CurioTooltipContext.State(stack, client.player, CurioEquipment.hasActiveItem(client.player, item),
                     CurioCooldownOverlay.remainingTicks(stack), CurioCooldownOverlay.durationTicks(stack), wearTicks,
-                    event.getFlags().isAdvanced(), name -> isKeyDown(client, name));
+                    event.getFlags().isAdvanced(), name -> isKeyDown(client, name),
+                    (int) Math.min(Integer.MAX_VALUE, Math.max(0L, FATAL_COOLDOWNS.getOrDefault(itemId, 0L) - clientTick)));
             for (var callback : item.dynamicTooltips()) {
                 runCallback(itemId, state, tooltip, callback);
             }

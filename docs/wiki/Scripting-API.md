@@ -162,6 +162,7 @@ event.create('kubejs:twisted_ring', 'kubecurios:curio')
 | `ctx.getInt(key, fallback)` / `ctx.getDouble(key, fallback)` | 从物品的 `minecraft:custom_data` 根读取数值，缺失或类型不符时返回默认值。 |
 | `ctx.getString(key, fallback)` / `ctx.getBoolean(key, fallback)` | 从同一组件读取字符串或布尔值，缺失或类型不符时返回默认值。 |
 | `ctx.onCooldown()` / `ctx.cooldownTicks()` / `ctx.cooldownSeconds()` | V 键主动技能是否处于冷却、剩余 tick、剩余秒数（可带小数）。就绪或没有同步数据时返回 `false` 或 `0`。 |
+| `ctx.onFatalDamageCooldown()` / `ctx.fatalDamageCooldownTicks()` / `ctx.fatalDamageCooldownSeconds()` | 此物品免死冷却状态、剩余 tick、剩余秒数。玩家登录、重生及冷却变化时同步，客户端本地推进计时。 |
 | `ctx.cooldownProgress()` | 主动技能的剩余冷却比例，从 `1` 降到 `0`。 |
 | `ctx.wearTicks()` / `ctx.wearSeconds()` | 当前玩家佩戴该物品 ID 的累计 tick、累计整秒。同款佩戴去重，卸下暂停，重戴续计。服务器在穿脱、登录和重生时同步起点，佩戴期间客户端按游戏时间更新显示。 |
 | `ctx.shift()` / `ctx.ctrl()` / `ctx.alt()` / `ctx.isKeyDown(key)` | 查询当前按键状态，键名沿用 `.holdTooltip(...)`。 |
@@ -445,6 +446,19 @@ StartupEvents.registry('item', event => {
     .onFatalDamage(1200, ctx => CurioEffects.preventDeath(6))
 })
 ```
+
+免死成功后的效果可以作为第二个参数传入，只有生命恢复、死亡事件取消后才调用。冷却在回调前生效。后续回调内可以操作冷却或执行命令。
+
+```js
+.onFatalDamage(1200, ctx => {
+  ctx.setFatalDamageCooldown(600)
+  return CurioEffects.preventDeath(6, after => {
+    after.commandSucceeds('effect give @s minecraft:regeneration 5 1 true')
+  })
+})
+```
+
+`ctx.setFatalDamageCooldown(ticks)` 设置来源饰品的免死剩余时间，`ctx.resetFatalDamageCooldown()` 清除，`0` 也表示清除。在 `onFatalDamage` 内设置的时间只在该次免死成功后生效。其他有效回调里会立即修改，同款物品共享该佩戴者的冷却，跨重生保存。`ctx.gameTime()` 返回服务端主世界游戏 tick，可用于自定义持久时间。首次脚本回调异常会在服务端日志中以 ERROR 输出完整异常栈，同一物品、脚本和回调会去重，直至服务器停止。
 
 ### 命令整数与装备状态
 
