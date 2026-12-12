@@ -39,6 +39,10 @@ public final class MyCuriosUtils {
         return CurioActiveSkill.setCooldownSeconds(player, itemId, seconds, true);
     }
 
+    public static boolean resetActiveSkillCooldown(ServerPlayer player, String itemId) {
+        return CurioActiveSkill.resetCooldown(player, itemId);
+    }
+
     public static int fatalDamageCooldownRemaining(LivingEntity entity, String itemId) {
         return CurioFatalCooldown.remaining(entity, itemId);
     }
@@ -49,10 +53,6 @@ public final class MyCuriosUtils {
 
     public static boolean resetFatalDamageCooldown(LivingEntity entity, String itemId) {
         return CurioFatalCooldown.set(entity, itemId, 0);
-    }
-
-    public static boolean resetActiveSkillCooldown(ServerPlayer player, String itemId) {
-        return CurioActiveSkill.resetCooldown(player, itemId);
     }
 
     public static boolean setAggro(@Nullable LivingEntity mob, @Nullable LivingEntity target) {

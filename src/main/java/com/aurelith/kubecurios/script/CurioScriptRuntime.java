@@ -114,7 +114,7 @@ public final class CurioScriptRuntime {
     }
 
     private static void applyDurabilityCost(LivingEntity wearer, String item, CurioEquipment.Equipped curio, Object result) {
-        if (curio.source().isCurrent(wearer) && Wrapper.unwrapped(result) instanceof CurioEffects.DurabilityCost cost) {
+        if (Wrapper.unwrapped(result) instanceof CurioEffects.DurabilityCost cost && curio.source().isCurrent(wearer)) {
             curio.source().damage(wearer, cost.amount());
             if (curio.source().stack().isEmpty() && wearer.level() instanceof ServerLevel level) {
                 var equipped = CurioEquipment.snapshot(wearer);
