@@ -10,7 +10,7 @@ description: 编写和验收 KubeCurios 饰品脚本及其 KubeJS 资源包。�
 ## 1. 核对目标版本和 API
 
 - 开工先读当前版本的两份 Wiki 和项目版本配置。**每遇到 API、版本或语义不确定，两份 Wiki 都必须查**：[KubeJS Wiki](https://kubejs.com/wiki) 和 [KubeCurios Wiki](https://github.com/Mxpea/kubecurios/blob/master/docs/wiki/Home.md)。进入对应子页核对；只打开首页不算查证。
-- 用与目标版本匹配的本地源码、实际 JAR 或两者复核，不沿用旧会话、旧版示例或最新在线文档中的假定。网络受限时记录哪个来源、哪页不可达及替代证据；同分支同页的 raw 可作回退。仍有影响交付的疑点就暂停，向用户提出具体问题或索取目标版本、JAR、配方样本；不猜签名、ID、时机或资源格式。常规查法及 Rhino、佩戴模型、KubeThaum 的版本细节分别见[工程布局与 API 核对](references/layout-and-api.md)和[版本兼容与联调](references/compatibility.md)。
+- 用与目标版本匹配的本地源码、实际 JAR 或两者复核，不沿用旧会话、旧版示例或最新在线文档中的假定。网络受限时记录哪个来源、哪页不可达及替代证据；同分支同页的 raw 可作回退。仍有影响交付的疑点就暂停，向用户提出具体问题或索取目标版本、JAR、配方样本；不猜签名、ID、时机或资源格式。常规查法及 Rhino、佩戴模型分别见[工程布局与 API 核对](references/layout-and-api.md)和[版本兼容与联调](references/compatibility.md)。
 
 ## 2. 向用户确认工程与物品
 
