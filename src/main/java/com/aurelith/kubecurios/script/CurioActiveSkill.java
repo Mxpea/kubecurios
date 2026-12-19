@@ -16,6 +16,7 @@ import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.entity.player.Player;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.neoforge.event.entity.player.PlayerEvent;
 import net.neoforged.neoforge.network.PacketDistributor;
@@ -29,17 +30,42 @@ public record CurioActiveSkill(@Nullable String command, int cooldownTicks) {
     private static final String DURATIONS = "kubecurios:active_skill_cooldown_durations";
     private static final int TICKS_PER_SECOND = 20;
 
+    private static CompoundTag storage(ServerPlayer player) {
+        var data = player.getPersistentData();
+        var persisted = data.getCompoundOrEmpty(Player.PERSISTED_NBT_TAG);
+        boolean migrated = false;
+        if (data.contains(COOLDOWNS)) {
+            if (!persisted.contains(COOLDOWNS)) {
+                persisted.put(COOLDOWNS, data.getCompoundOrEmpty(COOLDOWNS));
+            }
+            data.remove(COOLDOWNS);
+            migrated = true;
+        }
+        if (data.contains(DURATIONS)) {
+            if (!persisted.contains(DURATIONS)) {
+                persisted.put(DURATIONS, data.getCompoundOrEmpty(DURATIONS));
+            }
+            data.remove(DURATIONS);
+            migrated = true;
+        }
+        if (migrated) {
+            data.put(Player.PERSISTED_NBT_TAG, persisted);
+        }
+        return persisted;
+    }
+
     public static long cooldownDeadline(ServerPlayer player, String itemId) {
-        return player.getPersistentData().getCompoundOrEmpty(COOLDOWNS).getLongOr(itemId, 0);
+        return storage(player).getCompoundOrEmpty(COOLDOWNS).getLongOr(itemId, 0);
     }
 
     static void startCooldown(ServerPlayer player, String itemId, long now, int ticks) {
-        writeCooldown(player.getPersistentData(), itemId, now + ticks, ticks);
+        writeCooldown(player, itemId, now + ticks, ticks);
     }
 
-    private static void writeCooldown(CompoundTag data, String itemId, long deadline, int duration) {
-        var deadlines = data.getCompoundOrEmpty(COOLDOWNS);
-        var durations = data.getCompoundOrEmpty(DURATIONS);
+    private static void writeCooldown(ServerPlayer player, String itemId, long deadline, int duration) {
+        var persisted = storage(player);
+        var deadlines = persisted.getCompoundOrEmpty(COOLDOWNS);
+        var durations = persisted.getCompoundOrEmpty(DURATIONS);
         if (duration > 0) {
             deadlines.putLong(itemId, deadline);
             durations.putInt(itemId, duration);
@@ -47,8 +73,9 @@ public record CurioActiveSkill(@Nullable String command, int cooldownTicks) {
             deadlines.remove(itemId);
             durations.remove(itemId);
         }
-        data.put(COOLDOWNS, deadlines);
-        data.put(DURATIONS, durations);
+        persisted.put(COOLDOWNS, deadlines);
+        persisted.put(DURATIONS, durations);
+        player.getPersistentData().put(Player.PERSISTED_NBT_TAG, persisted);
     }
 
     public static boolean resetCooldown(ServerPlayer player, String itemId) {
@@ -84,14 +111,14 @@ public record CurioActiveSkill(@Nullable String command, int cooldownTicks) {
         if (skill == null) return false;
 
         String key = id.toString();
-        var data = player.getPersistentData();
+        var persisted = storage(player);
         long now = server.overworld().getGameTime();
-        int previous = remainingTicks(cooldownDeadline(player, key), now);
-        int duration = skill.cooldownDuration(data.getCompoundOrEmpty(DURATIONS), key, previous);
+        int previous = remainingTicks(persisted.getCompoundOrEmpty(COOLDOWNS).getLongOr(key, 0), now);
+        int duration = skill.cooldownDuration(persisted.getCompoundOrEmpty(DURATIONS), key, previous);
         int remaining = requested.applyAsInt(duration);
         if (remaining == previous) return false;
 
-        writeCooldown(data, key, now + remaining, remaining == 0 ? 0 : Math.max(duration, remaining));
+        writeCooldown(player, key, now + remaining, remaining == 0 ? 0 : Math.max(duration, remaining));
         if (sync) syncCooldowns(player);
         return true;
     }
@@ -185,9 +212,9 @@ public record CurioActiveSkill(@Nullable String command, int cooldownTicks) {
                 || !NetworkRegistry.hasChannel(player.connection, CooldownSync.TYPE.id())) {
             return;
         }
-        var data = player.getPersistentData();
-        var deadlines = data.getCompoundOrEmpty(COOLDOWNS);
-        var durations = data.getCompoundOrEmpty(DURATIONS);
+        var persisted = storage(player);
+        var deadlines = persisted.getCompoundOrEmpty(COOLDOWNS);
+        var durations = persisted.getCompoundOrEmpty(DURATIONS);
         long now = player.level().getServer().overworld().getGameTime();
         var cooldowns = new ArrayList<Cooldown>();
         for (String itemId : deadlines.keySet()) {

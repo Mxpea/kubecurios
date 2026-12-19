@@ -24,6 +24,10 @@ public final class CurioScripts {
         Hook(String name) {
             this.name = name;
         }
+
+        public String scriptName() {
+            return name;
+        }
     }
 
     @FunctionalInterface
@@ -47,10 +51,13 @@ public final class CurioScripts {
     public static void begin() {
         loading = new HashMap<>();
         definitions = Map.of();
+        periodic = false;
     }
 
     public static void freeze() {
         definitions = Map.copyOf(loading);
+        periodic = definitions.values().stream()
+                .anyMatch(def -> def.handlers.containsKey(Hook.MODIFIERS) || def.handlers.containsKey(Hook.TICK));
         loading = null;
     }
 
@@ -59,11 +66,7 @@ public final class CurioScripts {
     }
 
     public static Definition get(Identifier id) {
-        var definition = definitions.get(id);
-        if (definition != null && (definition.handlers.containsKey(Hook.MODIFIERS) || definition.handlers.containsKey(Hook.TICK))) {
-            periodic = true;
-        }
-        return definition;
+        return definitions.get(id);
     }
 
     public static Identifier parseId(String value) {

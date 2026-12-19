@@ -92,6 +92,18 @@ function recordCharged(ctx) {
   data.putInt('kc_max', ctx.maxDurability() ?? -1)
   data.putDouble('kc_percent', ctx.remainingDurabilityPercent() ?? -1)
   data.putInt('kc_unbreaking', ctx.enchantmentLevel('minecraft:unbreaking'))
+  if (wearer.entityTags().contains('kc_bad_enchant')) {
+    try {
+      ctx.enchantmentLevel('minecraft:nonexistent')
+      throw new Error('Unknown enchantment ID was accepted')
+    } catch (error) {
+      var enchantError = String(error)
+      if (!enchantError.includes('minecraft:nonexistent') || !enchantError.includes(ctx.itemId())) {
+        throw new Error(`Unexpected enchantment error: ${enchantError}`)
+      }
+      wearer.addTag('kc_bad_enchant_caught')
+    }
+  }
 }
 
 CurioScripts.define('kubecurios_smoke:charged', {

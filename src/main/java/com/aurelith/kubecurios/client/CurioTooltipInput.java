@@ -52,7 +52,8 @@ public final class CurioTooltipInput {
         event.register(CurioWearTime.Sync.TYPE, (packet, context) -> {
             WEAR_TIMES.clear();
             for (var entry : packet.items()) {
-                WEAR_TIMES.put(entry.itemId(), entry);
+                WEAR_TIMES.put(entry.itemId(), new CurioWearTime.DisplayTime(
+                        entry.itemId(), entry.baseTotalTicks(), entry.activeStartGameTime() < 0 ? -1L : clientTick));
             }
         });
     }
@@ -69,10 +70,11 @@ public final class CurioTooltipInput {
     @SubscribeEvent
     public static void tick(ClientTickEvent.Post event) {
         var client = Minecraft.getInstance();
-        if (!FATAL_COOLDOWNS.isEmpty() && client.level != null && !client.isPaused()
-                && client.level.tickRateManager().runsNormally()) {
+        if (client.level != null && !client.isPaused() && client.level.tickRateManager().runsNormally()) {
             clientTick++;
-            FATAL_COOLDOWNS.values().removeIf(end -> end <= clientTick);
+            if (!FATAL_COOLDOWNS.isEmpty()) {
+                FATAL_COOLDOWNS.values().removeIf(end -> end <= clientTick);
+            }
         }
     }
 
@@ -90,7 +92,7 @@ public final class CurioTooltipInput {
         CurioTooltipContext.State state = null;
         if (item.hasDynamicTooltips()) {
             var wear = WEAR_TIMES.get(itemId);
-            long wearTicks = wear == null || client.level == null ? 0 : wear.ticksAt(client.level.getGameTime());
+            long wearTicks = wear == null || client.level == null ? 0 : wear.ticksAt(clientTick);
             state = new CurioTooltipContext.State(stack, client.player, CurioEquipment.hasActiveItem(client.player, item),
                     CurioCooldownOverlay.remainingTicks(stack), CurioCooldownOverlay.durationTicks(stack), wearTicks,
                     event.getFlags().isAdvanced(), name -> isKeyDown(client, name),

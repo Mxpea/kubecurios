@@ -1,4 +1,4 @@
 {
   "entities": ["minecraft:zombie"],
-  "slots": ["kubecurios_smoke_ring"]
+  "slots": ["kubecurios_smoke_ring", "curio"]
 }

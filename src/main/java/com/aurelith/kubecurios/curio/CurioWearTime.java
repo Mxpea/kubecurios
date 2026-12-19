@@ -98,6 +98,7 @@ public final class CurioWearTime {
         modBus.addListener(CurioWearTime::registerPayload);
         gameBus.addListener(CurioWearTime::onLogin);
         gameBus.addListener(CurioWearTime::onRespawn);
+        gameBus.addListener(CurioWearTime::onDimensionChange);
         gameBus.addListener(CurioWearTime::onServerTick);
     }
 
@@ -135,12 +136,21 @@ public final class CurioWearTime {
         }
     }
 
+    static void onDimensionChange(PlayerEvent.PlayerChangedDimensionEvent event) {
+        if (event.getEntity() instanceof ServerPlayer player) {
+            var time = player.getExistingDataOrNull(TIME);
+            if (time != null) {
+                time.fullSyncPending = true;
+            }
+        }
+    }
+
     static void onServerTick(ServerTickEvent.Post event) {
         var server = event.getServer();
         for (var player : server.getPlayerList().getPlayers()) {
             var time = player.getExistingDataOrNull(TIME);
             if (time != null) {
-                time.syncIfChanged(player, server.getTickCount(), server.overworld().getGameTime());
+                time.syncIfChanged(player, server.getTickCount(), player.level().getGameTime());
             }
         }
     }

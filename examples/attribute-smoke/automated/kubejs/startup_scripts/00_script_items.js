@@ -9,6 +9,8 @@ StartupEvents.registry('item', event => {
     .slot('kubecurios_smoke_ring').script('kubecurios_smoke:undefined')
   event.create('kubecurios_smoke:charged_ring', 'kubecurios:curio')
     .slot('kubecurios_smoke_ring').slot('kubecurios_probe_extra').maxDamage(128).script('kubecurios_smoke:charged')
+  event.create('kubecurios_smoke:multi_slot_ring', 'kubecurios:curio')
+    .slot('kubecurios_smoke_ring').slot('kubecurios_probe_extra').armor(4)
   event.create('kubecurios_smoke:undamageable_ring', 'kubecurios:curio')
     .slot('kubecurios_smoke_ring').script('kubecurios_smoke:charged')
   event.create('kubecurios_smoke:shadow_ring', 'kubecurios:curio')

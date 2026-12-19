@@ -41,6 +41,7 @@ import net.minecraft.world.item.component.TooltipDisplay;
 import org.jetbrains.annotations.Nullable;
 import top.theillusivec4.curios.api.CurioAttributeModifiers;
 import top.theillusivec4.curios.api.CuriosDataComponents;
+import top.theillusivec4.curios.api.CuriosSlotTypes;
 import top.theillusivec4.curios.api.SlotContext;
 import top.theillusivec4.curios.api.type.capability.ICurioItem;
 
@@ -133,7 +134,9 @@ public final class CurioBuilder extends ItemBuilder {
     private <T extends CurioScriptContext> CurioBuilder combatCallback(CurioScripts.Hook hook, Class<T> type,
                                                                       Function<T, Object> callback) {
         Objects.requireNonNull(callback, "Curio combat callback");
-        inlineHandlers.put(hook, context -> callback.apply(type.cast(context)));
+        if (inlineHandlers.put(hook, context -> callback.apply(type.cast(context))) != null) {
+            KubeCurios.LOGGER.warn("Curio '{}' overwrites previously registered {} callback", id, hook.scriptName());
+        }
         return this;
     }
 
@@ -220,11 +223,17 @@ public final class CurioBuilder extends ItemBuilder {
     }
 
     public CurioBuilder onEquip(Consumer<EquipContext> callback) {
+        if (this.equipCallback != null) {
+            KubeCurios.LOGGER.warn("Curio '{}' overwrites previously registered onEquip callback", id);
+        }
         this.equipCallback = callback;
         return this;
     }
 
     public CurioBuilder onUnequip(Consumer<EquipContext> callback) {
+        if (this.unequipCallback != null) {
+            KubeCurios.LOGGER.warn("Curio '{}' overwrites previously registered onUnequip callback", id);
+        }
         this.unequipCallback = callback;
         return this;
     }
@@ -247,13 +256,17 @@ public final class CurioBuilder extends ItemBuilder {
         if (!Double.isFinite(chancePercent) || chancePercent < 0 || chancePercent > 100) {
             throw new IllegalArgumentException("Curio command chance must be between 0 and 100 for " + id);
         }
-        hurtTrigger = switch (executor) {
+        var trigger = switch (executor) {
             case "self" -> new CurioCombatEffects.HurtTrigger(cooldownTicks, chancePercent,
                     (wearer, attacker) -> CurioCombatEffects.runCommand(wearer, line));
             case "attacker" -> new CurioCombatEffects.HurtTrigger(cooldownTicks, chancePercent,
                     (wearer, attacker) -> CurioCombatEffects.runCommand(attacker, line));
             default -> throw new IllegalArgumentException("Curio command executor must be 'self' or 'attacker' for " + id);
         };
+        if (hurtTrigger != null) {
+            KubeCurios.LOGGER.warn("Curio '{}' overwrites previously registered hurt trigger", id);
+        }
+        hurtTrigger = trigger;
         return this;
     }
 
@@ -281,6 +294,9 @@ public final class CurioBuilder extends ItemBuilder {
     public CurioBuilder onActiveCommand(String command, int cooldownTicks) {
         String line = requireCommand(command);
         activeSkillCooldown(cooldownTicks);
+        if (activeCommand != null) {
+            KubeCurios.LOGGER.warn("Curio '{}' overwrites previously registered onActiveCommand", id);
+        }
         activeCommand = line;
         return this;
     }
@@ -308,6 +324,9 @@ public final class CurioBuilder extends ItemBuilder {
             throw new IllegalArgumentException("Curio resistance duration must be positive for " + id);
         }
         requireCooldown(cooldownTicks);
+        if (hurtTrigger != null) {
+            KubeCurios.LOGGER.warn("Curio '{}' overwrites previously registered hurt trigger", id);
+        }
         hurtTrigger = new CurioCombatEffects.HurtTrigger(cooldownTicks, 100,
                 (wearer, attacker) -> wearer.addEffect(new MobEffectInstance(MobEffects.RESISTANCE, durationTicks)));
         return this;
@@ -374,26 +393,20 @@ public final class CurioBuilder extends ItemBuilder {
         Item.Properties properties = createItemProperties();
         if (!attributes.isEmpty()) {
             var modifiers = CurioAttributeModifiers.builder();
-            String[] slotIds = slots.toArray(String[]::new);
             for (int i = 0; i < attributes.size(); i++) {
                 var spec = attributes.get(i);
                 var attribute = BuiltInRegistries.ATTRIBUTE.get(spec.id()).orElseThrow(
                         () -> new IllegalArgumentException("Unknown attribute " + spec.id() + " for " + id));
                 var modifierId = id.withPrefix("curio/").withSuffix("/" + i);
-                modifiers.addModifier(attribute, new AttributeModifier(modifierId, spec.amount(), spec.operation()), slotIds);
+                modifiers.addModifier(attribute, new AttributeModifier(modifierId, spec.amount(), spec.operation()));
             }
             properties.component(CuriosDataComponents.ATTRIBUTE_MODIFIERS, modifiers.build().withTooltip(!hideAttributes));
         }
         var combatEffects = hurtTrigger == null && incomingDamagePercent == 0 && outgoingDamagePercent == 0 && damageByType.isEmpty()
                 ? null : new CurioCombatEffects(hurtTrigger, incomingDamagePercent,
                         outgoingDamagePercent, new LinkedHashMap<>(damageByType));
-        var script = scriptId == null ? null : CurioScripts.get(scriptId);
-        if (scriptId != null && script == null) {
-            KubeCurios.LOGGER.error("Curio '{}' references undefined script '{}'", id, scriptId);
-        }
-        var activeSkill = activeCommand != null || (script != null && script.handlers().containsKey(CurioScripts.Hook.ACTIVATE))
-                ? new CurioActiveSkill(activeCommand, activeCooldownTicks) : null;
         var tooltips = new ArrayList<Component>();
+        int activeSkillTooltipIndex = 0;
         if (!hideAttributes) {
             if (combatEffects != null) {
                 tooltips.addAll(combatEffects.tooltips());
@@ -404,9 +417,7 @@ public final class CurioBuilder extends ItemBuilder {
                         CurioCombatEffects.formatPercent(hostileDetectionRangePercent))
                         .withStyle(increase ? ChatFormatting.RED : ChatFormatting.BLUE));
             }
-            if (activeSkill != null) {
-                tooltips.add(Component.translatable("kubecurios.tooltip.active_skill", Component.keybind(CurioActiveSkill.KEY_NAME)));
-            }
+            activeSkillTooltipIndex = tooltips.size();
             if (provokeRadius > 0) {
                 tooltips.add(Component.translatable("kubecurios.tooltip.aggro.provoke", provokeRadius).withStyle(ChatFormatting.RED));
             }
@@ -415,8 +426,9 @@ public final class CurioBuilder extends ItemBuilder {
             }
         }
         Item item = new ScriptedCurioItem(properties, equipCallback, unequipCallback, combatEffects, List.copyOf(tooltips),
-                hideAttributes, Set.copyOf(slots), script, Map.copyOf(armorAppearances), itemAppearances(),
-                hostileDetectionRangePercent, activeSkill, new CurioAggro.Rules(provokeRadius, Set.copyOf(ignoredHostileMobs)),
+                activeSkillTooltipIndex, hideAttributes, Set.copyOf(slots), scriptId, Map.copyOf(armorAppearances),
+                itemAppearances(), hostileDetectionRangePercent, activeCommand, activeCooldownTicks,
+                new CurioAggro.Rules(provokeRadius, Set.copyOf(ignoredHostileMobs)),
                 List.copyOf(heldTooltips), List.copyOf(dynamicTooltips),
                 slotGlow == null && slotBadge == null && slotBar == null ? null : new SlotVisual(slotGlow, slotBadge, slotBar),
                 hudDisplay, Map.copyOf(inlineHandlers), fatalDamageCooldownTicks, fatalDamagePriority);
@@ -438,33 +450,39 @@ public final class CurioBuilder extends ItemBuilder {
     public record EquipContext(LivingEntity entity, String slot, int index, String itemId) {}
 
     public static final class ScriptedCurioItem extends Item implements ICurioItem {
+        private static final Component ACTIVE_SKILL_TOOLTIP = Component.translatable(
+                "kubecurios.tooltip.active_skill", Component.keybind(CurioActiveSkill.KEY_NAME));
+
         private final Consumer<EquipContext> equipCallback;
         private final Consumer<EquipContext> unequipCallback;
         private final @Nullable CurioCombatEffects combatEffects;
         private final List<Component> combatTooltips;
+        private final int activeSkillTooltipIndex;
         private final boolean hideAttributes;
         private final Set<String> slots;
-        private final @Nullable CurioScripts.Definition script;
+        private final @Nullable Identifier scriptId;
         private final Map<EquipmentSlot, CurioArmorAppearance> armorAppearances;
         private final List<CurioItemAppearance> itemAppearances;
         private final double hostileDetectionRangePercent;
-        private final @Nullable CurioActiveSkill activeSkill;
+        private final @Nullable String activeCommand;
+        private final CurioActiveSkill activeSkillSpec;
         private final CurioAggro.Rules aggroRules;
         private final List<HeldTooltip> heldTooltips;
         private final List<Consumer<CurioTooltipContext>> dynamicTooltips;
         private final boolean hasDynamicTooltips;
         private final @Nullable SlotVisual slotVisual;
-        private final boolean showsOnHud;
+        private final boolean hudDisplay;
         private final Map<CurioScripts.Hook, CurioScripts.Handler> inlineHandlers;
         private final int fatalDamageCooldownTicks;
         private final int fatalDamagePriority;
 
         private ScriptedCurioItem(Properties properties, Consumer<EquipContext> equipCallback,
                                   Consumer<EquipContext> unequipCallback, @Nullable CurioCombatEffects combatEffects,
-                                  List<Component> combatTooltips, boolean hideAttributes, Set<String> slots,
-                                  @Nullable CurioScripts.Definition script, Map<EquipmentSlot, CurioArmorAppearance> armorAppearances,
+                                  List<Component> combatTooltips, int activeSkillTooltipIndex, boolean hideAttributes,
+                                  Set<String> slots, @Nullable Identifier scriptId,
+                                  Map<EquipmentSlot, CurioArmorAppearance> armorAppearances,
                                   List<CurioItemAppearance> itemAppearances, double hostileDetectionRangePercent,
-                                  @Nullable CurioActiveSkill activeSkill, CurioAggro.Rules aggroRules,
+                                  @Nullable String activeCommand, int activeCooldownTicks, CurioAggro.Rules aggroRules,
                                   List<HeldTooltip> heldTooltips, List<Consumer<CurioTooltipContext>> dynamicTooltips,
                                   @Nullable SlotVisual slotVisual, boolean hudDisplay,
                                   Map<CurioScripts.Hook, CurioScripts.Handler> inlineHandlers,
@@ -474,31 +492,40 @@ public final class CurioBuilder extends ItemBuilder {
             this.unequipCallback = unequipCallback;
             this.combatEffects = combatEffects;
             this.combatTooltips = combatTooltips;
+            this.activeSkillTooltipIndex = activeSkillTooltipIndex;
             this.hideAttributes = hideAttributes;
             this.slots = slots;
-            this.script = script;
+            this.scriptId = scriptId;
             this.armorAppearances = armorAppearances;
             this.itemAppearances = itemAppearances;
             this.hostileDetectionRangePercent = hostileDetectionRangePercent;
-            this.activeSkill = activeSkill;
+            this.activeCommand = activeCommand;
+            this.activeSkillSpec = new CurioActiveSkill(activeCommand, activeCooldownTicks);
             this.aggroRules = aggroRules;
             this.heldTooltips = heldTooltips;
             this.dynamicTooltips = dynamicTooltips;
             this.hasDynamicTooltips = !dynamicTooltips.isEmpty() || heldTooltips.stream().anyMatch(section -> section.callback() != null);
             this.slotVisual = slotVisual;
+            this.hudDisplay = hudDisplay;
             this.inlineHandlers = inlineHandlers;
             this.fatalDamageCooldownTicks = fatalDamageCooldownTicks;
             this.fatalDamagePriority = fatalDamagePriority;
-            this.showsOnHud = hudDisplay && (activeSkill != null || (slotVisual != null
-                    && (slotVisual.badge() != null || slotVisual.bar() != null)));
+        }
+
+        public void validateScript() {
+            if (scriptId != null && script() == null) {
+                KubeCurios.LOGGER.error("Curio '{}' references undefined script '{}'",
+                        BuiltInRegistries.ITEM.getKey(this), scriptId);
+            }
         }
 
         public boolean hasCombatEffects() {
-            return combatEffects != null || script != null || !inlineHandlers.isEmpty();
+            return combatEffects != null || script() != null || !inlineHandlers.isEmpty();
         }
 
         public boolean hasHandler(CurioScripts.Hook hook) {
-            return inlineHandlers.containsKey(hook) || (script != null && script.handlers().containsKey(hook));
+            var resolved = script();
+            return inlineHandlers.containsKey(hook) || (resolved != null && resolved.handlers().containsKey(hook));
         }
 
         public @Nullable CurioScripts.Handler inlineHandler(CurioScripts.Hook hook) {
@@ -514,7 +541,8 @@ public final class CurioBuilder extends ItemBuilder {
         }
 
         public boolean showsOnHud() {
-            return showsOnHud;
+            return hudDisplay && (activeSkill() != null || (slotVisual != null
+                    && (slotVisual.badge() != null || slotVisual.bar() != null)));
         }
 
         public @Nullable SlotVisual slotVisual() {
@@ -537,7 +565,16 @@ public final class CurioBuilder extends ItemBuilder {
         public void appendHoverText(ItemStack stack, TooltipContext context, TooltipDisplay display,
                                     Consumer<Component> builder, TooltipFlag flag) {
             super.appendHoverText(stack, context, display, builder, flag);
-            combatTooltips.forEach(builder);
+            boolean showActiveSkill = !hideAttributes && activeSkill() != null;
+            for (int i = 0; i < combatTooltips.size(); i++) {
+                if (showActiveSkill && i == activeSkillTooltipIndex) {
+                    builder.accept(ACTIVE_SKILL_TOOLTIP);
+                }
+                builder.accept(combatTooltips.get(i));
+            }
+            if (showActiveSkill && activeSkillTooltipIndex == combatTooltips.size()) {
+                builder.accept(ACTIVE_SKILL_TOOLTIP);
+            }
         }
 
         @Override
@@ -547,11 +584,12 @@ public final class CurioBuilder extends ItemBuilder {
         }
 
         public boolean appliesTo(String slot) {
-            return slots.contains(slot);
+            String universal = CuriosSlotTypes.Preset.CURIO.id();
+            return slots.contains(slot) || universal.equals(slot) || slots.contains(universal);
         }
 
         public @Nullable CurioScripts.Definition script() {
-            return script;
+            return scriptId == null ? null : CurioScripts.get(scriptId);
         }
 
         public @Nullable CurioCombatEffects combatEffects() {
@@ -563,7 +601,11 @@ public final class CurioBuilder extends ItemBuilder {
         }
 
         public @Nullable CurioActiveSkill activeSkill() {
-            return activeSkill;
+            if (activeCommand != null) {
+                return activeSkillSpec;
+            }
+            var resolved = script();
+            return resolved != null && resolved.handlers().containsKey(CurioScripts.Hook.ACTIVATE) ? activeSkillSpec : null;
         }
 
         public CurioAggro.Rules aggroRules() {
@@ -585,7 +627,7 @@ public final class CurioBuilder extends ItemBuilder {
                     || stack.isEmpty() || !(wearer.level() instanceof ServerLevel level)) {
                 return;
             }
-            if (script != null || hasDynamicTooltips) {
+            if (script() != null || hasDynamicTooltips) {
                 String item = MyCuriosUtils.itemId(stack);
                 if (item != null) {
                     CurioWearTime.tick(wearer, item, level.getServer().getTickCount());

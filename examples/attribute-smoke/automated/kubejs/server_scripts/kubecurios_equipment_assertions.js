@@ -7,6 +7,15 @@ const $EquipmentFakePlayerFactory = Java.loadClass('net.neoforged.neoforge.commo
 const $EquipmentGameType = Java.loadClass('net.minecraft.world.level.GameType')
 const $EquipmentTargeting = Java.loadClass('net.minecraft.world.entity.ai.targeting.TargetingConditions')
 const $EquipmentActiveSkill = Java.loadClass('com.aurelith.kubecurios.script.CurioActiveSkill')
+const $CurioEquipment = Java.loadClass('com.aurelith.kubecurios.curio.CurioEquipment')
+const $EquipmentPlayer = Java.loadClass('net.minecraft.world.entity.player.Player')
+const $EquipmentCompoundTag = Java.loadClass('net.minecraft.nbt.CompoundTag')
+
+function saveNeoForgeData(entity) {
+  const output = $EquipmentValueOutput.createWithContext($EquipmentProblemReporter.DISCARDING, smoke.level.registryAccess())
+  entity.saveWithoutId(output)
+  return output.buildResult().getCompoundOrEmpty('NeoForgeData')
+}
 const $SkillIdentifier = Java.loadClass('net.minecraft.resources.Identifier')
 const $AggroMemory = Java.loadClass('net.minecraft.world.entity.ai.memory.MemoryModuleType')
 const $AggroHurtByGoal = Java.loadClass('net.minecraft.world.entity.ai.goal.target.HurtByTargetGoal')
@@ -396,6 +405,12 @@ function checkCooldownEditing() {
   const deadline = () => CuriosUtils.activeSkillCooldownDeadline(player, rpgHunter)
   smokeCheck(deadline() === 0, 'Kill should leave the skill ready before testing edits')
   smokeCheck(CuriosUtils.setActiveSkillCooldownSeconds(player, rpgHunter, 2.5), 'Seconds failed to start a cooldown')
+  const nfData = saveNeoForgeData(player)
+  const persisted = nfData.getCompoundOrEmpty($EquipmentPlayer.PERSISTED_NBT_TAG)
+  smokeCheck(persisted.getCompoundOrEmpty('kubecurios:active_skill_cooldowns').contains(rpgHunter),
+    `Active skill cooldown was not stored in PlayerPersisted (data=${nfData}, persisted=${persisted})`)
+  smokeCheck(!nfData.contains('kubecurios:active_skill_cooldowns'),
+    'Active skill cooldown leaked to top-level persistentData')
   const now = deadline() - 50
   smokeCheck(!CuriosUtils.setActiveSkillCooldownPercent(player, rpgHunter, 50), 'Unchanged percent should not report a change')
   smokeCheck(CuriosUtils.setActiveSkillCooldownSeconds(player, rpgHunter, 12) && deadline() === now + 240,
@@ -406,6 +421,43 @@ function checkCooldownEditing() {
     'Repeated percentage edits did not use the same total duration')
   smokeCheck(CuriosUtils.setActiveSkillCooldownPercent(player, rpgHunter, 0) && deadline() === 0,
     'Zero percent should clear the cooldown')
+  const legacyKey = 'kubecurios_smoke:shadow_ring'
+  const legacyDeadline = now + 100
+  const migratedPlayer = $EquipmentFakePlayerFactory.get(smoke.level, new $GlowProfile($GlowUUID.randomUUID(), 'LegacyCooldownProbe'))
+  const saveOut = $EquipmentValueOutput.createWithContext($EquipmentProblemReporter.DISCARDING, smoke.level.registryAccess())
+  migratedPlayer.saveWithoutId(saveOut)
+  const savedTag = saveOut.buildResult()
+  const savedNfData = savedTag.getCompoundOrEmpty('NeoForgeData')
+  const legacyMap = new $EquipmentCompoundTag()
+  legacyMap.putLong(legacyKey, legacyDeadline)
+  savedNfData.put('kubecurios:active_skill_cooldowns', legacyMap)
+  savedTag.put('NeoForgeData', savedNfData)
+  const loadIn = $EquipmentValueInput['create(net.minecraft.util.ProblemReporter,net.minecraft.core.HolderLookup$Provider,net.minecraft.nbt.CompoundTag)'](
+    $EquipmentProblemReporter.DISCARDING, smoke.level.registryAccess(), savedTag)
+  migratedPlayer.load(loadIn)
+  smokeCheck(CuriosUtils.activeSkillCooldownDeadline(migratedPlayer, legacyKey) === legacyDeadline,
+    'Legacy top-level cooldown was not migrated on read')
+  const afterMigration = saveNeoForgeData(migratedPlayer)
+  smokeCheck(!afterMigration.contains('kubecurios:active_skill_cooldowns'),
+    'Legacy top-level cooldown was not removed after migration')
+  smokeCheck(afterMigration.getCompoundOrEmpty($EquipmentPlayer.PERSISTED_NBT_TAG)
+    .getCompoundOrEmpty('kubecurios:active_skill_cooldowns').getLongOr(legacyKey, 0) === legacyDeadline,
+    'Migrated cooldown was not persisted under PlayerPersisted')
+  smokeCheck(CuriosUtils.resetActiveSkillCooldown(migratedPlayer, legacyKey)
+    && CuriosUtils.activeSkillCooldownDeadline(migratedPlayer, legacyKey) === 0,
+    'Migrated legacy cooldown could not be cleared')
+  const shadowStack = Item.of('kubecurios_smoke:shadow_ring')
+  smokeCheck(shadowStack.getItem().activeSkill() !== null, 'Deferred script activeSkill was not resolved')
+  const shadowLines = shadowStack.getTooltipLines($TooltipContext.EMPTY, null, $TooltipFlag.NORMAL)
+  let hasActiveTooltip = false
+  for (let i = 0; i < shadowLines.size(); i++) {
+    var shadowContents = shadowLines.get(i).getContents()
+    if (shadowContents instanceof $TranslatableContents && shadowContents.getKey() === 'kubecurios.tooltip.active_skill') {
+      hasActiveTooltip = true
+      break
+    }
+  }
+  smokeCheck(hasActiveTooltip, 'Deferred script active skill tooltip was missing')
   player.addTag('kc_cooldown_edit')
   $EquipmentActiveSkill.activate(player)
   smokeCheck(player.entityTags().contains('kc_cooldown_context') && deadline() === now + 50,
@@ -614,6 +666,39 @@ function continueEquipmentChecks() {
       console.info('[KubeCurios RPG combat] PASS: hit, kill attribution, cooldown reset and fatal damage protection')
       checkCooldownEditing()
       console.info('[KubeCurios cooldown editing] PASS: remaining seconds, percentage and activation overrides')
+      smoke.stacks.setStackInSlot(0, air)
+      smoke.stacks.setStackInSlot(1, air)
+      extra.setStackInSlot(0, air)
+      smokeCheck(smoke.stacks.insertItem(0, Item.of('kubecurios_smoke:multi_slot_ring'), false).isEmpty(),
+        'Multi-slot ring was rejected by smoke ring slot')
+      break
+    case 20:
+      near(wearer.getAttributeValue($Attributes.ARMOR), smoke.baseArmor + 4, 'Multi-slot ring armor in first slot')
+      smoke.stacks.setStackInSlot(0, air)
+      smokeCheck(extra.insertItem(0, Item.of('kubecurios_smoke:multi_slot_ring'), false).isEmpty(),
+        'Multi-slot ring was rejected by probe extra slot')
+      break
+    case 21:
+      near(wearer.getAttributeValue($Attributes.ARMOR), smoke.baseArmor + 4, 'Multi-slot ring armor in second slot')
+      extra.setStackInSlot(0, air)
+      const curioStacks = smoke.equipmentInventory.getStacksHandler('curio').orElseThrow().getStacks()
+      smokeCheck(curioStacks.insertItem(0, Item.of('kubecurios_smoke:combat_ring'), false).isEmpty(),
+        'Combat ring was rejected by universal curio slot')
+      break
+    case 22:
+      near(wearer.getAttributeValue($Attributes.ARMOR), smoke.baseArmor + 2, 'Combat ring armor in universal curio slot')
+      near(hit(target, smoke.outgoing), 4.6, 'Combat ring outgoing bonus in universal curio slot')
+      smokeCheck($CurioEquipment.hasActiveItem(wearer, Item.of('kubecurios_smoke:combat_ring').getItem()),
+        'Universal curio slot item was not reported as active')
+      smoke.equipmentInventory.getStacksHandler('curio').orElseThrow().getStacks().setStackInSlot(0, air)
+      smoke.stacks.setStackInSlot(0, Item.of('kubecurios_smoke:charged_ring'))
+      wearer.addTag('kc_bad_enchant')
+      scriptedHit(target, smoke.outgoing, 1)
+      wearer.removeTag('kc_bad_enchant')
+      smokeCheck(wearer.entityTags().contains('kc_bad_enchant_caught'),
+        'Invalid enchantment ID error did not contain expected context')
+      smoke.stacks.setStackInSlot(0, air)
+      console.info('[KubeCurios bugfixes] PASS: curio slot, multi-slot attributes, respawn cooldown persistence, deferred script and enchantment error')
       return true
   }
   smoke.equipmentAt = wearer.tickCount + 5

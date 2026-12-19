@@ -44,8 +44,11 @@ public class KubeCurios {
         CurioSlotWhitelist.validate();
         var order = new ArrayList<CurioBuilder.ScriptedCurioItem>();
         for (var item : BuiltInRegistries.ITEM) {
-            if (item instanceof CurioBuilder.ScriptedCurioItem curio && curio.hasHandler(CurioScripts.Hook.FATAL_DAMAGE)) {
-                order.add(curio);
+            if (item instanceof CurioBuilder.ScriptedCurioItem curio) {
+                curio.validateScript();
+                if (curio.hasHandler(CurioScripts.Hook.FATAL_DAMAGE)) {
+                    order.add(curio);
+                }
             }
         }
         order.sort(Comparator.comparingInt(CurioBuilder.ScriptedCurioItem::fatalDamagePriority).reversed()

@@ -16,6 +16,7 @@ import dev.latvian.mods.rhino.util.CustomJavaToJsWrapper;
 import java.util.Map;
 import java.util.function.Consumer;
 import net.minecraft.core.registries.Registries;
+import net.minecraft.resources.Identifier;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
@@ -181,8 +182,18 @@ public class CurioScriptContext implements CustomJavaToJsWrapper {
     }
 
     public int enchantmentLevel(String id) {
-        var key = ResourceKey.create(Registries.ENCHANTMENT, CurioScripts.parseId(id));
-        var enchantment = entity.level().registryAccess().lookupOrThrow(Registries.ENCHANTMENT).getOrThrow(key);
+        if (id == null) {
+            throw new IllegalArgumentException("Invalid enchantment ID 'null' for curio " + itemId);
+        }
+        var enchantmentId = Identifier.tryParse(id);
+        if (enchantmentId == null || id.indexOf(':') <= 0 || id.endsWith(":")) {
+            throw new IllegalArgumentException("Invalid enchantment ID '" + id + "' for curio " + itemId
+                    + " (expected namespace:path, e.g. minecraft:unbreaking)");
+        }
+        var key = ResourceKey.create(Registries.ENCHANTMENT, enchantmentId);
+        var enchantment = entity.level().registryAccess().lookupOrThrow(Registries.ENCHANTMENT).get(key)
+                .orElseThrow(() -> new IllegalArgumentException(
+                        "Unknown enchantment ID '" + enchantmentId + "' for curio " + itemId));
         return EnchantmentHelper.getTagEnchantmentLevel(enchantment, source.stack());
     }
 

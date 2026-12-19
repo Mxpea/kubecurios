@@ -173,6 +173,7 @@ tasks.named('runAttributeSmoke').configure {
                 '[KubeCurios visuals] PASS: slot DSL, beam script options and invalid endpoints',
                 '[KubeCurios script] PASS: invalid definitions rejected',
                 '[KubeCurios script] PASS: combat, equipment, command results and nested execution',
+                '[KubeCurios bugfixes] PASS: curio slot, multi-slot attributes, respawn cooldown persistence, deferred script and enchantment error',
                 "Curio 'kubecurios_smoke:missing_script' references undefined script 'kubecurios_smoke:undefined'",
                 '[KubeCurios smoke] PASS: whitelist, existing item, helper, max health 20 -> 24 -> 28 -> 24 -> 20, command cooldown, signed damage, armor and tooltip visibility',
                 "Curios whitelist item 'kubecurios_smoke:missing_item' is not registered for slot 'kubecurios_smoke_ring'",

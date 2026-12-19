@@ -44,18 +44,19 @@ public final class CurioKeyMappings {
     }
 
     private static void handleInput(InputConstants.Key key, int action) {
-        if (SELECT.getKey().equals(key)) {
-            if (action == GLFW.GLFW_RELEASE) {
+        if (action == GLFW.GLFW_RELEASE) {
+            if (CurioSkillWheel.isOpen() && SELECT.getKey().equals(key)) {
                 CurioSkillWheel.confirm();
-            } else {
-                SELECT.consumeClick();
-                if (action == GLFW.GLFW_PRESS && SELECT.isActiveAndMatches(key)) {
-                    CurioSkillWheel.open();
-                }
             }
             return;
         }
-        if (action == GLFW.GLFW_RELEASE || !ACTIVATE.isActiveAndMatches(key)) {
+        if (SELECT.isActiveAndMatches(key) && SELECT.consumeClick()) {
+            if (action == GLFW.GLFW_PRESS) {
+                CurioSkillWheel.open();
+            }
+            return;
+        }
+        if (!ACTIVATE.isActiveAndMatches(key)) {
             return;
         }
         boolean clicked = ACTIVATE.consumeClick();
