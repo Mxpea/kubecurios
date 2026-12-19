@@ -20,7 +20,9 @@ import java.util.Set;
 import java.util.function.Consumer;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
 import net.minecraft.network.chat.Component;
+import net.minecraft.world.item.ItemStack;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.EventPriority;
 import net.neoforged.bus.api.SubscribeEvent;
@@ -29,7 +31,9 @@ import net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
 import net.neoforged.neoforge.client.network.event.RegisterClientPayloadHandlersEvent;
 import net.neoforged.neoforge.event.entity.player.ItemTooltipEvent;
+import org.jetbrains.annotations.Nullable;
 import org.lwjgl.glfw.GLFW;
+import top.theillusivec4.curios.api.type.ICurioSlot;
 
 @EventBusSubscriber(modid = KubeCurios.MODID, value = Dist.CLIENT)
 public final class CurioTooltipInput {
@@ -93,10 +97,12 @@ public final class CurioTooltipInput {
         if (item.hasDynamicTooltips()) {
             var wear = WEAR_TIMES.get(itemId);
             long wearTicks = wear == null || client.level == null ? 0 : wear.ticksAt(clientTick);
+            var activeSlot = resolveActiveSlot(client, stack, item);
             state = new CurioTooltipContext.State(stack, client.player, CurioEquipment.hasActiveItem(client.player, item),
                     CurioCooldownOverlay.remainingTicks(stack), CurioCooldownOverlay.durationTicks(stack), wearTicks,
                     event.getFlags().isAdvanced(), name -> isKeyDown(client, name),
-                    (int) Math.min(Integer.MAX_VALUE, Math.max(0L, FATAL_COOLDOWNS.getOrDefault(itemId, 0L) - clientTick)));
+                    (int) Math.min(Integer.MAX_VALUE, Math.max(0L, FATAL_COOLDOWNS.getOrDefault(itemId, 0L) - clientTick)),
+                    activeSlot != null ? activeSlot.id() : null, activeSlot != null ? activeSlot.index() : -1);
             for (var callback : item.dynamicTooltips()) {
                 runCallback(itemId, state, tooltip, callback);
             }
@@ -118,6 +124,27 @@ public final class CurioTooltipInput {
                         key.label().copy().withStyle(ChatFormatting.GOLD), section.title()).withStyle(ChatFormatting.GRAY));
             }
         }
+    }
+
+    private static @Nullable CurioEquipment.Slot resolveActiveSlot(Minecraft client, ItemStack stack,
+                                                                   CurioBuilder.ScriptedCurioItem item) {
+        var direct = CurioEquipment.findActiveStack(client.player, stack);
+        if (direct != null) {
+            return direct;
+        }
+        if (client.screen instanceof AbstractContainerScreen<?> screen) {
+            var hovered = screen.getHoveredSlot();
+            if (hovered != null && hovered.isActive() && hovered instanceof ICurioSlot curioSlot) {
+                var ctx = curioSlot.getSlotContext();
+                if (!ctx.cosmetic() && ctx.entity() == client.player && item.appliesTo(ctx.identifier())) {
+                    var live = CurioEquipment.getActiveSlot(client.player, ctx.identifier(), ctx.index());
+                    if (live != null && ItemStack.matches(live.stack(), stack)) {
+                        return live;
+                    }
+                }
+            }
+        }
+        return null;
     }
 
     private static void runCallback(String itemId, CurioTooltipContext.State state, List<Component> tooltip,

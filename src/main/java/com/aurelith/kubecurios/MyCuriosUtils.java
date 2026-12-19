@@ -7,6 +7,7 @@ import com.aurelith.kubecurios.curio.CurioSlot;
 import com.aurelith.kubecurios.script.CurioActiveSkill;
 import com.aurelith.kubecurios.visual.CurioBeam;
 import com.aurelith.kubecurios.visual.CurioGlow;
+import java.util.List;
 import java.util.Map;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.Identifier;
@@ -24,6 +25,23 @@ public final class MyCuriosUtils {
     /** Checks active functional slots only, not cosmetics. */
     public static boolean isEquipped(LivingEntity entity, CurioSlot slot) {
         return CurioEquipment.hasActive(entity, slot.id());
+    }
+
+    public static List<CurioEquipment.EquippedSlot> findEquipped(LivingEntity entity, String itemId) {
+        return CurioEquipment.findEquipped(entity, itemId);
+    }
+
+    public static ItemStack getSlotItem(LivingEntity entity, CurioSlot slot, int index) {
+        return slot == null ? ItemStack.EMPTY : CurioEquipment.getSlotItem(entity, slot.id(), index);
+    }
+
+    public static boolean clearSlot(LivingEntity entity, CurioSlot slot, int index) {
+        return slot != null && CurioEquipment.clearSlot(entity, slot.id(), index);
+    }
+
+    public static boolean replaceSlot(LivingEntity entity, CurioSlot slot, int index, @Nullable Object replacement) {
+        var stack = CurioEquipment.resolveReplacement(replacement);
+        return slot != null && stack != null && CurioEquipment.replaceSlot(entity, slot.id(), index, stack);
     }
 
     /** Stored game-time deadline using the overworld clock, or 0 when no cooldown has been recorded. */

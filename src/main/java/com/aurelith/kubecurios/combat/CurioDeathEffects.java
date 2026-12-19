@@ -14,8 +14,8 @@ import net.neoforged.bus.api.IEventBus;
 import net.neoforged.neoforge.event.entity.living.LivingDeathEvent;
 
 final class CurioDeathEffects {
-    private static final Comparator<Map.Entry<String, CurioEquipment.Equipped>> FATAL_DAMAGE_ORDER = Comparator
-            .comparingInt((Map.Entry<String, CurioEquipment.Equipped> entry) -> entry.getValue().item().fatalDamagePriority())
+    private static final Comparator<Map.Entry<CurioEquipment.Key, CurioEquipment.Equipped>> FATAL_DAMAGE_ORDER = Comparator
+            .comparingInt((Map.Entry<CurioEquipment.Key, CurioEquipment.Equipped> entry) -> entry.getValue().item().fatalDamagePriority())
             .reversed()
             .thenComparing(Map.Entry::getKey);
 
@@ -46,12 +46,13 @@ final class CurioDeathEffects {
         var candidates = new ArrayList<>(equipped.entrySet());
         candidates.sort(FATAL_DAMAGE_ORDER);
         for (var entry : candidates) {
-            var item = entry.getKey();
+            var key = entry.getKey();
+            var item = key.itemId();
             var curio = entry.getValue();
             if (CurioFatalCooldown.remaining(wearer, item) > 0 || !curio.source().isCurrent(wearer)) {
                 continue;
             }
-            var recovery = CurioScriptRuntime.deathProtectionHealth(wearer, item, curio, death);
+            var recovery = CurioScriptRuntime.deathProtectionHealth(wearer, key, curio, death);
             if (wearer.isRemoved() || wearer.level() != level) return;
             if (recovery == null || !curio.source().isCurrent(wearer)) continue;
 
@@ -62,7 +63,7 @@ final class CurioDeathEffects {
             CurioFatalCooldown.set(wearer, item, cooldown);
             wearer.setHealth(health);
             event.setCanceled(true);
-            CurioScriptRuntime.notifyDeathProtection(wearer, item, curio, death, recovery.protection());
+            CurioScriptRuntime.notifyDeathProtection(wearer, key, curio, death, recovery.protection());
             return;
         }
     }

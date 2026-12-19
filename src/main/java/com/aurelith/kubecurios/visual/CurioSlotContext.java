@@ -2,6 +2,7 @@ package com.aurelith.kubecurios.visual;
 
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
+import org.jetbrains.annotations.Nullable;
 
 /** Read-only display state for an opted-in GUI item decoration. */
 public final class CurioSlotContext {
@@ -16,6 +17,8 @@ public final class CurioSlotContext {
     public ItemStack stack() { return item.stack(); }
     public Player player() { return item.player(); }
     public boolean equipped() { return item.equipped(); }
+    public @Nullable String slot() { return item.slot(); }
+    public int slotIndex() { return item.slotIndex(); }
     public boolean onCooldown() { return item.onCooldown(); }
     public int cooldownTicks() { return item.cooldownTicks(); }
     public double cooldownProgress() { return item.cooldownProgress(); }

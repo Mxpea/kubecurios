@@ -46,7 +46,7 @@ public final class CurioBattleHud {
             return;
         }
         // Use the same active-slot selection and per-item deduplication as the active skill.
-        var equipped = CurioEquipment.snapshot(owner, CurioBuilder.ScriptedCurioItem::showsOnHud);
+        var equipped = CurioEquipment.snapshotByItem(owner, CurioBuilder.ScriptedCurioItem::showsOnHud);
         icons = new TreeMap<>(equipped).values().stream().map(entry -> entry.source().stack()).toList();
     }
 

@@ -43,8 +43,8 @@ public final class CurioScriptRuntime {
             implements CombatEvent {}
     public record Death(@Nullable LivingEntity attacker, LivingEntity target, DamageSource source) implements CombatEvent {}
     private record Diagnostic(String item, String script, CurioScripts.Hook hook) {}
-    private record ActiveCall(LivingEntity entity, String item, CurioScripts.Hook hook) {}
-    private record ModifierKey(AttributeInstance instance, Identifier id, String item) {}
+    private record ActiveCall(LivingEntity entity, CurioEquipment.Key key, CurioScripts.Hook hook) {}
+    private record ModifierKey(AttributeInstance instance, Identifier id, CurioEquipment.Key scope) {}
 
     private static final class ServerState {
         final Set<Diagnostic> logged = new HashSet<>();
@@ -55,8 +55,11 @@ public final class CurioScriptRuntime {
     }
 
     public static double multiplyDamage(double multiplier, CurioScripts.Hook hook, LivingEntity wearer, Damage damage,
-                                 Map<String, CurioEquipment.Equipped> equipped) {
+                                 Map<CurioEquipment.Key, CurioEquipment.Equipped> equipped) {
         for (var entry : new TreeMap<>(equipped).entrySet()) {
+            if (!entry.getValue().source().isCurrent(wearer)) {
+                continue;
+            }
             double factor = invoke(hook, wearer, entry.getKey(), entry.getValue(), damage, result -> {
                 if (noResult(result)) {
                     return 1.0;
@@ -72,23 +75,27 @@ public final class CurioScriptRuntime {
     }
 
     public static void notifyDamage(CurioScripts.Hook hook, LivingEntity wearer, Damage damage,
-                             Map<String, CurioEquipment.Equipped> equipped) {
-        new TreeMap<>(equipped).forEach((item, curio) -> runAction(hook, wearer, item, curio, damage));
+                             Map<CurioEquipment.Key, CurioEquipment.Equipped> equipped) {
+        new TreeMap<>(equipped).forEach((key, curio) -> {
+            if (curio.source().isCurrent(wearer)) {
+                runAction(hook, wearer, key, curio, damage);
+            }
+        });
     }
 
-    public static void notifyKill(LivingEntity wearer, Death death, Map<String, CurioEquipment.Equipped> equipped) {
-        new TreeMap<>(equipped).forEach((item, curio) -> {
+    public static void notifyKill(LivingEntity wearer, Death death, Map<CurioEquipment.Key, CurioEquipment.Equipped> equipped) {
+        new TreeMap<>(equipped).forEach((key, curio) -> {
             if (curio.source().isCurrent(wearer)) {
-                runAction(CurioScripts.Hook.KILL, wearer, item, curio, death);
+                runAction(CurioScripts.Hook.KILL, wearer, key, curio, death);
             }
         });
     }
 
     public record FatalResolution(CurioEffects.DeathProtection protection, @Nullable Integer cooldownTicks) {}
 
-    public static @Nullable FatalResolution deathProtectionHealth(LivingEntity wearer, String item,
+    public static @Nullable FatalResolution deathProtectionHealth(LivingEntity wearer, CurioEquipment.Key key,
                                                         CurioEquipment.Equipped curio, Death death) {
-        return invoke(CurioScripts.Hook.FATAL_DAMAGE, wearer, item, curio, death, result -> {
+        return invoke(CurioScripts.Hook.FATAL_DAMAGE, wearer, key, curio, death, result -> {
             if (noResult(result)) return null;
             if (result instanceof FatalResolution resolution) {
                 return resolution;
@@ -105,35 +112,42 @@ public final class CurioScriptRuntime {
         return previous == null || previous != tick;
     }
 
-    static void runAction(CurioScripts.Hook hook, LivingEntity wearer, String item,
+    static void runAction(CurioScripts.Hook hook, LivingEntity wearer, CurioEquipment.Key key,
                                   CurioEquipment.Equipped curio, @Nullable CombatEvent damage) {
-        invoke(hook, wearer, item, curio, damage, result -> {
-            applyDurabilityCost(wearer, item, curio, result);
+        invoke(hook, wearer, key, curio, damage, result -> {
+            applyDurabilityCost(wearer, key, curio, result);
             return null;
         }, null);
     }
 
-    private static void applyDurabilityCost(LivingEntity wearer, String item, CurioEquipment.Equipped curio, Object result) {
+    private static void applyDurabilityCost(LivingEntity wearer, CurioEquipment.Key key, CurioEquipment.Equipped curio, Object result) {
         if (Wrapper.unwrapped(result) instanceof CurioEffects.DurabilityCost cost && curio.source().isCurrent(wearer)) {
             curio.source().damage(wearer, cost.amount());
-            if (curio.source().stack().isEmpty() && wearer.level() instanceof ServerLevel level) {
-                var equipped = CurioEquipment.snapshot(wearer);
-                if (!equipped.containsKey(item)) {
-                    var state = SERVERS.get(level.getServer());
-                    var applied = state == null ? null : state.applied.get(wearer);
-                    if (applied != null) {
-                        applied.keySet().removeIf(key -> {
-                            if (!key.item.equals(item)) {
-                                return false;
-                            }
-                            key.instance.removeModifier(key.id);
-                            return true;
-                        });
-                        if (applied.isEmpty()) {
-                            state.applied.remove(wearer);
-                        }
-                    }
+            if (curio.source().stack().isEmpty()) {
+                cleanupRemovedModifiers(wearer, key);
+            }
+        }
+    }
+
+    public static void cleanupRemovedModifiers(LivingEntity wearer, CurioEquipment.Key scopeKey) {
+        if (!(wearer.level() instanceof ServerLevel level)) {
+            return;
+        }
+        if (CurioEquipment.snapshot(wearer).containsKey(scopeKey)) {
+            return;
+        }
+        var state = SERVERS.get(level.getServer());
+        var applied = state == null ? null : state.applied.get(wearer);
+        if (applied != null) {
+            applied.keySet().removeIf(key -> {
+                if (!key.scope.equals(scopeKey)) {
+                    return false;
                 }
+                key.instance.removeModifier(key.id);
+                return true;
+            });
+            if (applied.isEmpty()) {
+                state.applied.remove(wearer);
             }
         }
     }
@@ -172,7 +186,11 @@ public final class CurioScriptRuntime {
         }
         update(level.getServer(), wearer, desired);
         if (wearer.tickCount % 20 == 0) {
-            equipped.forEach((item, curio) -> runAction(CurioScripts.Hook.TICK, wearer, item, curio, null));
+            equipped.forEach((key, curio) -> {
+                if (curio.source().isCurrent(wearer)) {
+                    runAction(CurioScripts.Hook.TICK, wearer, key, curio, null);
+                }
+            });
         }
     }
 
@@ -189,11 +207,13 @@ public final class CurioScriptRuntime {
         }
     }
 
-    private static <T> T invoke(CurioScripts.Hook hook, LivingEntity wearer, String item, CurioEquipment.Equipped curio,
-                                @Nullable CombatEvent event, Function<Object, T> readResult, T fallback) {
+    private static <T> T invoke(CurioScripts.Hook hook, LivingEntity wearer, CurioEquipment.Key scopeKey,
+                                CurioEquipment.Equipped curio, @Nullable CombatEvent event,
+                                Function<Object, T> readResult, T fallback) {
         if (!(wearer.level() instanceof ServerLevel level)) {
             return fallback;
         }
+        String item = scopeKey.itemId();
         var handler = curio.item().inlineHandler(hook);
         var script = curio.script();
         String label = "builder";
@@ -204,7 +224,7 @@ public final class CurioScriptRuntime {
             label = script.id().toString();
         }
         var state = SERVERS.computeIfAbsent(level.getServer(), ignored -> new ServerState());
-        var key = new ActiveCall(wearer, item, hook);
+        var key = new ActiveCall(wearer, scopeKey, hook);
         if (!state.active.add(key)) {
             return fallback;
         }
@@ -216,10 +236,13 @@ public final class CurioScriptRuntime {
         };
         long ticks = CurioWearTime.get(wearer, item);
         CurioScriptContext context = switch (event) {
-            case null -> new CurioScriptContext(wearer, item, curio.source(), ticks, report);
-            case Damage damage -> new CurioScriptContext.Combat(wearer, item, curio.source(), ticks, report, damage);
-            case Death death -> new CurioScriptContext.CombatSource(wearer, item, curio.source(), ticks, report, death);
+            case null -> new CurioScriptContext(wearer, scopeKey, curio.source(), ticks, report);
+            case Damage damage -> new CurioScriptContext.Combat(wearer, scopeKey, curio.source(), ticks, report, damage);
+            case Death death -> new CurioScriptContext.CombatSource(wearer, scopeKey, curio.source(), ticks, report, death);
         };
+        if (hook == CurioScripts.Hook.MODIFIERS) {
+            context.markReadOnlySlot();
+        }
         if (hook == CurioScripts.Hook.ACTIVATE) {
             context.markActivation();
         }
@@ -241,19 +264,20 @@ public final class CurioScriptRuntime {
         }
     }
 
-    public static void notifyDeathProtection(LivingEntity wearer, String item, CurioEquipment.Equipped curio,
+    public static void notifyDeathProtection(LivingEntity wearer, CurioEquipment.Key scopeKey, CurioEquipment.Equipped curio,
                                              Death death, CurioEffects.DeathProtection protection) {
         if (protection.onSuccess() == null || !(wearer.level() instanceof ServerLevel level)) return;
+        String item = scopeKey.itemId();
         var state = SERVERS.computeIfAbsent(level.getServer(), ignored -> new ServerState());
-        var key = new ActiveCall(wearer, item, CurioScripts.Hook.FATAL_DAMAGE);
+        var key = new ActiveCall(wearer, scopeKey, CurioScripts.Hook.FATAL_DAMAGE);
         if (!state.active.add(key)) return;
         var diagnostic = new Diagnostic(item, "preventDeath.onSuccess", CurioScripts.Hook.FATAL_DAMAGE);
         Consumer<String> report = reason -> {
             if (state.logged.add(diagnostic)) KubeCurios.LOGGER.warn("Curio '{}' post-protection callback: {}", item, reason);
         };
-        var context = new CurioScriptContext.CombatSource(wearer, item, curio.source(), CurioWearTime.get(wearer, item), report, death);
+        var context = new CurioScriptContext.CombatSource(wearer, scopeKey, curio.source(), CurioWearTime.get(wearer, item), report, death);
         try {
-            applyDurabilityCost(wearer, item, curio, protection.onSuccess().apply(context));
+            applyDurabilityCost(wearer, scopeKey, curio, protection.onSuccess().apply(context));
         } catch (Exception exception) {
             if (state.exceptions.add(diagnostic)) KubeCurios.LOGGER.error("Curio '{}' post-protection callback failed", item, exception);
         } finally {
@@ -268,25 +292,25 @@ public final class CurioScriptRuntime {
 
     private record AttributeKey(Identifier id, AttributeModifier.Operation operation) {}
 
-    private static Map<ModifierKey, AttributeModifier> readModifiers(LivingEntity wearer, String item, Object result) {
+    private static Map<ModifierKey, AttributeModifier> readModifiers(LivingEntity wearer, CurioEquipment.Key scope, Object result) {
         var modifiers = new HashMap<ModifierKey, AttributeModifier>();
         if (noResult(result)) {
             return modifiers;
         }
         var seen = new HashSet<AttributeKey>();
-        var itemId = Identifier.parse(item);
+        var itemId = Identifier.parse(scope.itemId());
         if (result instanceof NativeArray array) {
             for (long i = 0; i < array.getLength(); i++) {
-                readModifier(wearer, itemId, array.get(Math.toIntExact(i)), seen, modifiers);
+                readModifier(wearer, itemId, scope, array.get(Math.toIntExact(i)), seen, modifiers);
             }
         } else {
-            readModifier(wearer, itemId, result, seen, modifiers);
+            readModifier(wearer, itemId, scope, result, seen, modifiers);
         }
         return modifiers;
     }
 
-    private static void readModifier(LivingEntity wearer, Identifier item, Object result, Set<AttributeKey> seen,
-                                     Map<ModifierKey, AttributeModifier> modifiers) {
+    private static void readModifier(LivingEntity wearer, Identifier item, CurioEquipment.Key scope, Object result,
+                                     Set<AttributeKey> seen, Map<ModifierKey, AttributeModifier> modifiers) {
         if (!(Wrapper.unwrapped(result) instanceof CurioEffects.Attribute attribute)) {
             throw new IllegalArgumentException("Expected a CurioEffects attribute declaration");
         }
@@ -297,9 +321,11 @@ public final class CurioScriptRuntime {
                 () -> new IllegalArgumentException("Unknown attribute " + attribute.id()));
         var instance = wearer.getAttribute(holder);
         if (instance != null) {
+            String slotSegment = scope.slotScope() == null ? "" : scope.slotScope() + "/";
             var id = Identifier.fromNamespaceAndPath(KubeCurios.MODID,
-                    "script/" + item.getNamespace() + "/" + item.getPath() + "/" + attribute.operation().getSerializedName());
-            modifiers.put(new ModifierKey(instance, id, item.toString()), new AttributeModifier(id, attribute.amount(), attribute.operation()));
+                    "script/" + item.getNamespace() + "/" + item.getPath() + "/" + slotSegment
+                            + attribute.operation().getSerializedName());
+            modifiers.put(new ModifierKey(instance, id, scope), new AttributeModifier(id, attribute.amount(), attribute.operation()));
         }
     }
 

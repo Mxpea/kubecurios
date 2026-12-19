@@ -15,7 +15,9 @@ import dev.latvian.mods.rhino.type.TypeInfo;
 import dev.latvian.mods.rhino.util.CustomJavaToJsWrapper;
 import java.util.Map;
 import java.util.function.Consumer;
+import net.minecraft.core.component.DataComponents;
 import net.minecraft.core.registries.Registries;
+import net.minecraft.nbt.CompoundTag;
 import net.minecraft.resources.Identifier;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.level.ServerLevel;
@@ -23,25 +25,29 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.item.component.CustomData;
 import net.minecraft.world.item.enchantment.EnchantmentHelper;
 import net.minecraft.world.phys.Vec3;
 import org.jetbrains.annotations.Nullable;
 
 public class CurioScriptContext implements CustomJavaToJsWrapper {
     private final LivingEntity entity;
+    private final CurioEquipment.Key scopeKey;
     private final String itemId;
     private final CurioEquipment.Slot source;
     private final long equippedTicks;
     private final Consumer<String> diagnostic;
     private boolean active = true;
+    private boolean readOnlySlot;
     private boolean activation;
     private boolean fatalDamage;
     private @Nullable Integer pendingFatalCooldown;
 
-    CurioScriptContext(LivingEntity entity, String itemId, CurioEquipment.Slot source, long equippedTicks,
+    CurioScriptContext(LivingEntity entity, CurioEquipment.Key scopeKey, CurioEquipment.Slot source, long equippedTicks,
                        Consumer<String> diagnostic) {
         this.entity = entity;
-        this.itemId = itemId;
+        this.scopeKey = scopeKey;
+        this.itemId = scopeKey.itemId();
         this.source = source;
         this.equippedTicks = equippedTicks;
         this.diagnostic = diagnostic;
@@ -53,6 +59,99 @@ public class CurioScriptContext implements CustomJavaToJsWrapper {
 
     public String itemId() {
         return itemId;
+    }
+
+    public String slot() {
+        return source.id();
+    }
+
+    public int slotIndex() {
+        return source.index();
+    }
+
+    void markReadOnlySlot() {
+        readOnlySlot = true;
+    }
+
+    private boolean canMutateSlot() {
+        return active && !readOnlySlot && entity.level() instanceof ServerLevel level
+                && level.getServer().isSameThread() && source.isCurrent(entity);
+    }
+
+    private CompoundTag customData() {
+        var component = source.stack().get(DataComponents.CUSTOM_DATA);
+        return component == null ? new CompoundTag() : component.copyTag();
+    }
+
+    public int getInt(String key, int fallback) {
+        return key == null ? fallback : customData().getIntOr(key, fallback);
+    }
+
+    public double getDouble(String key, double fallback) {
+        return key == null ? fallback : customData().getDoubleOr(key, fallback);
+    }
+
+    public String getString(String key, String fallback) {
+        return key == null ? fallback : customData().getStringOr(key, fallback);
+    }
+
+    public boolean getBoolean(String key, boolean fallback) {
+        return key == null ? fallback : customData().getBooleanOr(key, fallback);
+    }
+
+    public boolean setInt(String key, int value) {
+        if (key == null || key.isEmpty() || !canMutateSlot()) {
+            return false;
+        }
+        CustomData.update(DataComponents.CUSTOM_DATA, source.stack(), tag -> tag.putInt(key, value));
+        return true;
+    }
+
+    public boolean setDouble(String key, double value) {
+        if (key == null || key.isEmpty() || !Double.isFinite(value) || !canMutateSlot()) {
+            return false;
+        }
+        CustomData.update(DataComponents.CUSTOM_DATA, source.stack(), tag -> tag.putDouble(key, value));
+        return true;
+    }
+
+    public boolean setString(String key, @Nullable String value) {
+        if (key == null || key.isEmpty() || !canMutateSlot()) {
+            return false;
+        }
+        CustomData.update(DataComponents.CUSTOM_DATA, source.stack(), tag -> {
+            if (value == null) {
+                tag.remove(key);
+            } else {
+                tag.putString(key, value);
+            }
+        });
+        return true;
+    }
+
+    public boolean setBoolean(String key, boolean value) {
+        if (key == null || key.isEmpty() || !canMutateSlot()) {
+            return false;
+        }
+        CustomData.update(DataComponents.CUSTOM_DATA, source.stack(), tag -> tag.putBoolean(key, value));
+        return true;
+    }
+
+    public boolean consumeCurio() {
+        if (!canMutateSlot() || !source.clear(entity)) {
+            return false;
+        }
+        CurioScriptRuntime.cleanupRemovedModifiers(entity, scopeKey);
+        return true;
+    }
+
+    public boolean replaceCurio(@Nullable Object replacement) {
+        var stack = CurioEquipment.resolveReplacement(replacement);
+        if (stack == null || !canMutateSlot() || !source.replace(entity, stack)) {
+            return false;
+        }
+        CurioScriptRuntime.cleanupRemovedModifiers(entity, scopeKey);
+        return true;
     }
 
     void markActivation() {
@@ -230,9 +329,9 @@ public class CurioScriptContext implements CustomJavaToJsWrapper {
     public static class CombatSource extends CurioScriptContext {
         private final CurioScriptRuntime.CombatEvent event;
 
-        CombatSource(LivingEntity entity, String itemId, CurioEquipment.Slot source, long equippedTicks,
+        CombatSource(LivingEntity entity, CurioEquipment.Key scopeKey, CurioEquipment.Slot source, long equippedTicks,
                      Consumer<String> diagnostic, CurioScriptRuntime.CombatEvent event) {
-            super(entity, itemId, source, equippedTicks, diagnostic);
+            super(entity, scopeKey, source, equippedTicks, diagnostic);
             this.event = event;
         }
 
@@ -244,9 +343,9 @@ public class CurioScriptContext implements CustomJavaToJsWrapper {
     public static final class Combat extends CombatSource {
         private final float amount;
 
-        Combat(LivingEntity entity, String itemId, CurioEquipment.Slot source, long equippedTicks,
+        Combat(LivingEntity entity, CurioEquipment.Key scopeKey, CurioEquipment.Slot source, long equippedTicks,
                Consumer<String> diagnostic, CurioScriptRuntime.Damage damage) {
-            super(entity, itemId, source, equippedTicks, diagnostic, damage);
+            super(entity, scopeKey, source, equippedTicks, diagnostic, damage);
             amount = damage.amount();
         }
 

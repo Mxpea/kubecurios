@@ -79,13 +79,13 @@ CurioScripts.define('moonforge:ward_ring', {
 ## 动态工具提示
 
 - 核对目标 JAR 是否包含 `.dynamicTooltip(callback)` 和 `.holdDynamicTooltip(key, title, callback)`。在启动脚本的物品 Builder 注册回调。常驻区块先显示，折叠区块沿用 `holdTooltip` 的键名和提示。纯文字区块可继续用 `.holdTooltip(...)`。
-- 回调在客户端悬停期间持续运行，仅做展示。用 `line`、`blank`、`stat`、`bar` 排版，用 `getInt`、`getDouble`、`getString`、`getBoolean` 从 `custom_data` 读取带默认值的数值。可查 `stack`、`player`、`equipped`、`lines`，以及 `shift`、`ctrl`、`alt`、`advanced` 和 `isKeyDown`。`stack()` 提供副本，`player()` 用于查询。
+- 回调在客户端悬停期间持续运行，仅做展示。用 `line`、`blank`、`stat`、`bar` 排版，用 `getInt`、`getDouble`、`getString`、`getBoolean` 从 `custom_data` 读取带默认值的数值。可查 `stack`、`player`、`equipped`、`slot`、`slotIndex`、`lines`，以及 `shift`、`ctrl`、`alt`、`advanced` 和 `isKeyDown`。`stack()` 提供副本，`player()` 用于查询；未佩戴或在背包查看时 `slot()` 返回 `null`、`slotIndex()` 返回 `-1`。
 - `onCooldown`、`cooldownTicks`、`cooldownSeconds`、`cooldownProgress` 读取主动技能冷却，比例为剩余比例。`wearTicks` 和 `wearSeconds` 是当前玩家对同款物品的累计佩戴时间。完整签名、单位和可运行样例见[动态工具提示](https://github.com/Mxpea/kubecurios/blob/master/docs/wiki/Scripting-API.md#动态工具提示)。
 
 ## 光束和物品格视觉效果（1.3.0 起）
 
 - 视觉演出在服务端效果回调里调用 `ctx.spawnBeam(start, end, rgb, radius, ticks[, options])`（`Vec3`）或 `ctx.spawnEntityBeam(from, to, rgb, radius, ticks[, options])`，非装备事件用 `CuriosUtils`。默认传播给附近追踪玩家，私有演出显式传 `{ viewer: serverPlayer }`。需要一端跟随时，用坐标版 `startEntity` 或 `endEntity`。一次触发只生成一次演出，不要每 tick 重发同一条持续光束。
-- 物品格上用 `.slotGlow(rgb[, mode])`（`solid`／`pulse`／`ready`）、`.slotBadge(ctx => value[, rgb])` 和 `.slotBar(ctx => ratio, rgb)`。优先用上下文的 `get*`、装备与主动冷却查询；客户端绘制回调不负责修改状态。完整签名与试用脚本见[光束和物品格视觉效果](https://github.com/Mxpea/kubecurios/blob/master/docs/wiki/Scripting-API.md#光束和物品格视觉效果)。
+- 物品格上用 `.slotGlow(rgb[, mode])`（`solid`／`pulse`／`ready`）、`.slotBadge(ctx => value[, rgb])` 和 `.slotBar(ctx => ratio, rgb)`。优先用上下文的 `get*`、`slot()`、`slotIndex()`、装备与主动冷却查询；客户端绘制回调不负责修改状态。完整签名与试用脚本见[光束和物品格视觉效果](https://github.com/Mxpea/kubecurios/blob/master/docs/wiki/Scripting-API.md#光束和物品格视觉效果)。
 
 ## 外观资产格式
 
@@ -103,6 +103,7 @@ CurioScripts.define('moonforge:ward_ring', {
 - **脚本时机**：Java 的 `ICurioItem.curioTick(...)` 不是公开的 `CurioScripts.define` 回调；普通 `ServerEvents.tick` 也不是饰品回调。基线中 `onTick` 每 20 个实体 tick、`equipmentModifiers` 每 5 个实体 tick；`onHit` 只在归属于佩戴者的攻击使另一生物实际失去生命后触发，含致命命中和有归属的投射物。周期扣损在 `onTick` 返回 `CurioEffects.damageDurability(...)`，命中扣损才写 `onHit`；读累计时间或 `.maxDamage(...)` 不会自动扣损。功能格、来源格、创造模式、耐久附魔和只扣吸收生命都要考虑。
 - **击杀和免死（1.3.5 起）**：在 `CurioScripts.define(...)` 中提供 `onKill(ctx)`、`onFatalDamage(ctx)`，或使用 Builder 的 `.onHit(...)`、`.onKill(...)`、`.onFatalDamage([cooldownTicks,] callback)`。同一回调两处都定义时以 Builder 为准。击杀回调在死亡和掉落结算后运行，可用 `ctx.resetActiveSkillCooldown()` 重置来源饰品的主动技能。免死回调在原版图腾判定后运行，返回 `CurioEffects.preventDeath(health)` 才取消死亡并开始独立冷却。命名回调用 `.fatalDamageCooldown(ticks)` 配置，默认 6000 tick。`CurioEffects.preventDeath(health, after => ...)` 的回调在生命恢复、死亡事件取消且冷却写入后执行。`ctx.setFatalDamageCooldown(ticks)` / `ctx.resetFatalDamageCooldown()` 修改当前饰品的免死冷却，`onFatalDamage` 内的修改在成功后生效。动态 Tooltip 可用 `ctx.onFatalDamageCooldown()`、`ctx.fatalDamageCooldownTicks()`、`ctx.fatalDamageCooldownSeconds()`。`after` 回调可返回 `CurioEffects.damageDurability(amount)` 消耗来源饰品耐久，必须使用传入的 `after`，不要捕获已过期的外层 `ctx`，否则操作会静默返回 `false`。`CuriosUtils.fatalDamageCooldownRemaining(entity, itemId)`、`CuriosUtils.setFatalDamageCooldown(entity, itemId, ticks)` 和 `CuriosUtils.resetFatalDamageCooldown(entity, itemId)` 可读取、设置、清除指定饰品的免死冷却，设置仅对拥有免死回调的饰品生效。`ctx.gameTime()` 返回主世界游戏时间。1.3.6 起可用 `.fatalDamagePriority(priority)` 设置免死优先级，默认 0，整数越大越先尝试，同级按完整物品 ID 的字典序尝试。
 - **累计时长**：`ctx.equippedTicks()` 按佩戴者和物品 ID 累计，不是该次佩戴的秒表。最后一件卸下、停用或破碎后暂停；重戴同款续算，多件不重计，离线不计。需「本次佩戴时长」或「每枚物品独立计时」时先明确需求，不把累计 API 当成这两种语义。
+- **槽位信息与受控槽位操作（#7）**：服务端回调可通过 `ctx.slot()` / `ctx.slotIndex()` 读取来源槽位，通过 `ctx.getInt/Double/String/Boolean` 与 `ctx.setInt/Double/String/Boolean` 读写来源栈的 `minecraft:custom_data`，通过 `ctx.consumeCurio()` / `ctx.replaceCurio(itemIdOrStack)` 消耗或替换来源饰品（自动立即清理已失去来源的动态属性）。写操作在 `equipmentModifiers`、上下文过期后或来源格变更时会被拒绝并返回 `false`。脱离回调时使用 `CuriosUtils.findEquipped(entity, itemId)`、`getSlotItem(entity, slot, index)`、`clearSlot(entity, slot, index)` 和 `replaceSlot(entity, slot, index, itemIdOrStack)`。需要多槽位饰品在不同槽位类型各自生效时，在 Builder 上显式调用 `.distinctBySlot()`（默认关闭，仍按物品 ID 去重；开启后同槽位类型内去重、跨槽位类型独立生效，冷却/佩戴时长/技能轮盘/HUD 仍按物品 ID 共享）。
 - **Rhino 与单位**：完整物品 ID 用 `ctx.itemId()` 或 `CuriosUtils.itemId(stack)`，不要用 `stack.id`。基线属性示例为 `minecraft:max_health`、`add_value`；内置伤害百分数 `15`、脚本倍率 `1.15`、属性乘数增量 `0.15` 不可混用。命令的执行者、位置、概率、冷却与返回值依 API 核对；`commandResult` 可返回 `0` 或负数，用 `!== null` 判定有值。不要为改固定数值引入重复的全局 tick 轮询。
 - **配方**：普通配方放在 `server_scripts` 的 `ServerEvents.recipes` 中，或使用用户确认的已支持数据包格式。实际检查输入、输出、标签、配方序列化器及机器条件；模组制定的 `event.custom(...)` JSON 从该版模组的示例／实际配方核对，不把其他 MC 版本的 `result`、数量、组件字段机械移植。列出定义物品、标签、机器或序列化器的模组及其传递前置，测试使用真实依赖，不拿替身物品或原版工作台代替依赖配方。缺必需依赖或找不到准确 ID 就说明阻塞。
 

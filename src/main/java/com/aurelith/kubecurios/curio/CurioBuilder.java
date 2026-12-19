@@ -73,6 +73,7 @@ public final class CurioBuilder extends ItemBuilder {
     private final Map<CurioScripts.Hook, CurioScripts.Handler> inlineHandlers = new EnumMap<>(CurioScripts.Hook.class);
     private int fatalDamageCooldownTicks = 6000;
     private int fatalDamagePriority;
+    private boolean distinctBySlot;
 
     public CurioBuilder(Identifier id) {
         super(id);
@@ -128,6 +129,11 @@ public final class CurioBuilder extends ItemBuilder {
 
     public CurioBuilder fatalDamagePriority(int priority) {
         fatalDamagePriority = priority;
+        return this;
+    }
+
+    public CurioBuilder distinctBySlot() {
+        distinctBySlot = true;
         return this;
     }
 
@@ -431,7 +437,7 @@ public final class CurioBuilder extends ItemBuilder {
                 new CurioAggro.Rules(provokeRadius, Set.copyOf(ignoredHostileMobs)),
                 List.copyOf(heldTooltips), List.copyOf(dynamicTooltips),
                 slotGlow == null && slotBadge == null && slotBar == null ? null : new SlotVisual(slotGlow, slotBadge, slotBar),
-                hudDisplay, Map.copyOf(inlineHandlers), fatalDamageCooldownTicks, fatalDamagePriority);
+                hudDisplay, Map.copyOf(inlineHandlers), fatalDamageCooldownTicks, fatalDamagePriority, distinctBySlot);
         slots.forEach(slot -> CurioSlotWhitelist.allow(slot, id));
         return item;
     }
@@ -475,6 +481,7 @@ public final class CurioBuilder extends ItemBuilder {
         private final Map<CurioScripts.Hook, CurioScripts.Handler> inlineHandlers;
         private final int fatalDamageCooldownTicks;
         private final int fatalDamagePriority;
+        private final boolean distinctBySlot;
 
         private ScriptedCurioItem(Properties properties, Consumer<EquipContext> equipCallback,
                                   Consumer<EquipContext> unequipCallback, @Nullable CurioCombatEffects combatEffects,
@@ -486,7 +493,7 @@ public final class CurioBuilder extends ItemBuilder {
                                   List<HeldTooltip> heldTooltips, List<Consumer<CurioTooltipContext>> dynamicTooltips,
                                   @Nullable SlotVisual slotVisual, boolean hudDisplay,
                                   Map<CurioScripts.Hook, CurioScripts.Handler> inlineHandlers,
-                                  int fatalDamageCooldownTicks, int fatalDamagePriority) {
+                                  int fatalDamageCooldownTicks, int fatalDamagePriority, boolean distinctBySlot) {
             super(properties);
             this.equipCallback = equipCallback;
             this.unequipCallback = unequipCallback;
@@ -510,6 +517,7 @@ public final class CurioBuilder extends ItemBuilder {
             this.inlineHandlers = inlineHandlers;
             this.fatalDamageCooldownTicks = fatalDamageCooldownTicks;
             this.fatalDamagePriority = fatalDamagePriority;
+            this.distinctBySlot = distinctBySlot;
         }
 
         public void validateScript() {
@@ -538,6 +546,10 @@ public final class CurioBuilder extends ItemBuilder {
 
         public int fatalDamagePriority() {
             return fatalDamagePriority;
+        }
+
+        public boolean distinctBySlot() {
+            return distinctBySlot;
         }
 
         public boolean showsOnHud() {

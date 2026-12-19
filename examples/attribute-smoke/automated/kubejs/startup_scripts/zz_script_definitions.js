@@ -206,3 +206,65 @@ CurioScripts.define('kubecurios_smoke:rpg_reserve', {
     return CurioEffects.preventDeath(3)
   }
 })
+
+let lastSlotOpsContext = null
+CurioScripts.define('kubecurios_smoke:slot_ops', {
+  equipmentModifiers(ctx) {
+    if (ctx.setInt('blocked', 1) || ctx.consumeCurio() || ctx.replaceCurio('minecraft:amethyst_shard')) {
+      throw new Error('equipmentModifiers must not mutate the source slot')
+    }
+    return CurioEffects.armor(2 + ctx.getInt('bonus', 0))
+  },
+  onHit(ctx) {
+    const wearer = ctx.entity()
+    const data = wearer.getPersistentData()
+    if (lastSlotOpsContext !== null && (lastSlotOpsContext.setInt('expired', 1) || lastSlotOpsContext.consumeCurio() || lastSlotOpsContext.replaceCurio('minecraft:amethyst_shard'))) {
+      throw new Error('Expired context mutated the slot')
+    }
+    lastSlotOpsContext = ctx
+    data.putString('kc_slot_id', ctx.slot())
+    data.putInt('kc_slot_index', ctx.slotIndex())
+    if (wearer.entityTags().contains('kc_slot_data')) {
+      if (!ctx.setInt('bonus', 3) || ctx.getInt('bonus', 0) !== 3) throw new Error('setInt/getInt failed')
+      if (!ctx.setDouble('ratio', 1.5) || ctx.getDouble('ratio', 0) !== 1.5) throw new Error('setDouble/getDouble failed')
+      if (!ctx.setString('mode', 'alpha') || ctx.getString('mode', '') !== 'alpha') throw new Error('setString/getString failed')
+      if (!ctx.setBoolean('armed', true) || !ctx.getBoolean('armed', false)) throw new Error('setBoolean/getBoolean failed')
+      if (!ctx.setString('mode', null) || ctx.getString('mode', 'cleared') !== 'cleared') throw new Error('setString(null) failed')
+      if (ctx.setDouble('bad', NaN) || ctx.setInt('', 1)) throw new Error('Invalid custom data write was accepted')
+      wearer.addTag('kc_slot_data_ok')
+    }
+    if (wearer.entityTags().contains('kc_consume_curio')) {
+      if (!ctx.consumeCurio()) throw new Error('consumeCurio failed')
+      if (ctx.consumeCurio() || ctx.setInt('after', 1)) throw new Error('Post-consume mutation was accepted')
+      wearer.addTag('kc_consume_ok')
+    }
+    if (wearer.entityTags().contains('kc_replace_id')) {
+      if (ctx.replaceCurio('kubecurios_smoke:does_not_exist') || ctx.replaceCurio('minecraft:air')) {
+        throw new Error('Invalid replaceCurio item ID was accepted')
+      }
+      if (!ctx.replaceCurio('kubecurios_smoke:ward_ring')) throw new Error('replaceCurio(itemId) failed')
+      if (ctx.setInt('after', 1)) throw new Error('Post-replace mutation was accepted')
+      wearer.addTag('kc_replace_id_ok')
+    }
+    if (wearer.entityTags().contains('kc_replace_stack')) {
+      if (ctx.replaceCurio(Item.of('minecraft:air'))) throw new Error('Empty replaceCurio stack was accepted')
+      if (!ctx.replaceCurio(Item.of('minecraft:amethyst_shard'))) throw new Error('replaceCurio(stack) failed')
+      wearer.addTag('kc_replace_stack_ok')
+    }
+  }
+})
+
+CurioScripts.define('kubecurios_smoke:distinct', {
+  equipmentModifiers(ctx) {
+    return CurioEffects.armor(ctx.slot() === 'kubecurios_smoke_ring' ? 3 : 5)
+  },
+  modifyOutgoingDamage(ctx) {
+    return CurioEffects.multiplyDamage(ctx.slot() === 'kubecurios_smoke_ring' ? 1.1 : 1.2)
+  },
+  onHit(ctx) {
+    const wearer = ctx.entity()
+    wearer.addTag(`kc_distinct_${ctx.slot()}`)
+    const data = wearer.getPersistentData()
+    data.putInt('kc_distinct_hits', data.getIntOr('kc_distinct_hits', 0) + 1)
+  }
+})

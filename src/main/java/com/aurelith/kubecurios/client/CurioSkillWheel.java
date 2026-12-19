@@ -106,7 +106,7 @@ public final class CurioSkillWheel {
     }
 
     private static void refresh(Minecraft client, @Nullable Identifier preview) {
-        var equipped = new TreeMap<>(CurioEquipment.snapshot(client.player, item -> item.activeSkill() != null));
+        var equipped = new TreeMap<>(CurioEquipment.snapshotByItem(client.player, item -> item.activeSkill() != null));
         var next = new ArrayList<Choice>(equipped.size() + 1);
         next.add(new Choice(null, Items.NETHER_STAR.getDefaultInstance(), ALL_LABEL));
         int index = 0;

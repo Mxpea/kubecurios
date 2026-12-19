@@ -5,6 +5,7 @@ import com.aurelith.kubecurios.script.CurioScriptRuntime;
 import com.aurelith.kubecurios.script.CurioScripts;
 import java.math.BigDecimal;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.function.BiConsumer;
@@ -87,18 +88,20 @@ public record CurioCombatEffects(@Nullable HurtTrigger hurtTrigger,
         var attacker = source.getEntity() instanceof LivingEntity living ? living : null;
         var damage = new CurioScriptRuntime.Damage(attacker, victim, source, event.getNewDamage());
         var outgoing = attacker != null && attacker != victim ? CurioEquipment.snapshot(attacker)
-                : Map.<String, CurioEquipment.Equipped>of();
+                : Map.<CurioEquipment.Key, CurioEquipment.Equipped>of();
         var incoming = CurioEquipment.snapshot(victim);
         double multiplier = 1.0;
-        for (var item : outgoing.values()) {
-            var effects = item.combatEffects();
-            if (effects != null) {
+        var seenOutgoing = new HashSet<String>();
+        for (var entry : outgoing.entrySet()) {
+            var effects = entry.getValue().combatEffects();
+            if (effects != null && seenOutgoing.add(entry.getKey().itemId())) {
                 multiplier = multiply(multiplier, factor(effects.outgoingPercent));
             }
         }
-        for (var item : incoming.values()) {
-            var effects = item.combatEffects();
-            if (effects != null) {
+        var seenIncoming = new HashSet<String>();
+        for (var entry : incoming.entrySet()) {
+            var effects = entry.getValue().combatEffects();
+            if (effects != null && seenIncoming.add(entry.getKey().itemId())) {
                 multiplier = multiply(multiplier, factor(effects.incomingPercent));
                 for (var rule : effects.damageByType.entrySet()) {
                     if (rule.getKey().matches(source)) {
@@ -133,10 +136,11 @@ public record CurioCombatEffects(@Nullable HurtTrigger hurtTrigger,
         var damage = new CurioScriptRuntime.Damage(attacker, wearer, event.getSource(), event.getHealthDamage());
         if (wearer.isAlive()) {
             long gameTime = level.getServer().overworld().getGameTime();
-            CurioEquipment.snapshot(wearer).forEach((itemId, item) -> {
+            var seenHurt = new HashSet<String>();
+            CurioEquipment.snapshot(wearer).forEach((key, item) -> {
                 var effects = item.combatEffects();
-                if (effects != null && effects.hurtTrigger != null) {
-                    effects.hurtTrigger.tryRun(wearer, attacker, itemId, gameTime);
+                if (effects != null && effects.hurtTrigger != null && seenHurt.add(key.itemId())) {
+                    effects.hurtTrigger.tryRun(wearer, attacker, key.itemId(), gameTime);
                 }
             });
             if (wearer.isAlive()) {

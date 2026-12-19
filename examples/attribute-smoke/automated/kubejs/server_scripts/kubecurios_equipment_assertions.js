@@ -699,6 +699,112 @@ function continueEquipmentChecks() {
         'Invalid enchantment ID error did not contain expected context')
       smoke.stacks.setStackInSlot(0, air)
       console.info('[KubeCurios bugfixes] PASS: curio slot, multi-slot attributes, respawn cooldown persistence, deferred script and enchantment error')
+      smokeCheck(smoke.stacks.insertItem(1, Item.of('kubecurios_smoke:slot_ops_ring'), false).isEmpty(),
+        'Slot ops ring was rejected')
+      break
+    case 23:
+      near(wearer.getAttributeValue($Attributes.ARMOR), smoke.baseArmor + 2, 'Slot ops initial dynamic armor')
+      wearer.addTag('kc_slot_data')
+      scriptedHit(target, smoke.outgoing, 1)
+      wearer.removeTag('kc_slot_data')
+      smokeCheck(wearer.entityTags().contains('kc_slot_data_ok'), 'Custom data read/write check failed')
+      smokeCheck(data.getStringOr('kc_slot_id', '') === smokeSlot && data.getIntOr('kc_slot_index', -1) === 1,
+        `Unexpected slot context: ${data.getStringOr('kc_slot_id', '')}[${data.getIntOr('kc_slot_index', -1)}]`)
+      break
+    case 24:
+      near(wearer.getAttributeValue($Attributes.ARMOR), smoke.baseArmor + 5, 'Custom data bonus did not update dynamic armor')
+      wearer.addTag('kc_consume_curio')
+      scriptedHit(target, smoke.outgoing, 1)
+      wearer.removeTag('kc_consume_curio')
+      smokeCheck(wearer.entityTags().contains('kc_consume_ok'), 'consumeCurio check failed')
+      smokeCheck(smoke.stacks.getStackInSlot(1).isEmpty(), 'consumeCurio did not clear the source slot')
+      near(wearer.getAttributeValue($Attributes.ARMOR), smoke.baseArmor, 'consumeCurio did not immediately remove dynamic armor')
+
+      smoke.stacks.setStackInSlot(1, Item.of('kubecurios_smoke:slot_ops_ring'))
+      break
+    case 25:
+      near(wearer.getAttributeValue($Attributes.ARMOR), smoke.baseArmor + 2, 'Slot ops armor did not return before replaceCurio(id)')
+      wearer.addTag('kc_replace_id')
+      scriptedHit(target, smoke.outgoing, 1)
+      wearer.removeTag('kc_replace_id')
+      smokeCheck(wearer.entityTags().contains('kc_replace_id_ok'), 'replaceCurio(itemId) check failed')
+      smokeCheck(CuriosUtils.itemId(smoke.stacks.getStackInSlot(1)) === 'kubecurios_smoke:ward_ring',
+        'replaceCurio(itemId) placed wrong item')
+      near(wearer.getAttributeValue($Attributes.ARMOR), smoke.baseArmor, 'replaceCurio(itemId) did not immediately remove dynamic armor')
+
+      smoke.stacks.setStackInSlot(1, Item.of('kubecurios_smoke:slot_ops_ring'))
+      break
+    case 26:
+      near(wearer.getAttributeValue($Attributes.ARMOR), smoke.baseArmor + 2, 'Slot ops armor did not return before replaceCurio(stack)')
+      wearer.addTag('kc_replace_stack')
+      scriptedHit(target, smoke.outgoing, 1)
+      wearer.removeTag('kc_replace_stack')
+      smokeCheck(wearer.entityTags().contains('kc_replace_stack_ok'), 'replaceCurio(stack) check failed')
+      smokeCheck(CuriosUtils.itemId(smoke.stacks.getStackInSlot(1)) === 'minecraft:amethyst_shard',
+        'replaceCurio(stack) placed wrong item')
+      near(wearer.getAttributeValue($Attributes.ARMOR), smoke.baseArmor, 'replaceCurio(stack) did not immediately remove dynamic armor')
+
+      var liveSlotOps = Item.of('kubecurios_smoke:slot_ops_ring')
+      smoke.stacks.setStackInSlot(1, air)
+      extra.setStackInSlot(0, liveSlotOps)
+      var foundLive = $CurioEquipment.findActiveStack(wearer, liveSlotOps)
+      smokeCheck(foundLive !== null && foundLive.id() === 'kubecurios_probe_extra' && foundLive.index() === 0,
+        'findActiveStack did not locate the live equipped stack')
+      smokeCheck($CurioEquipment.findActiveStack(wearer, liveSlotOps.copy()) === null,
+        'findActiveStack must match by instance identity, not item type')
+      var equippedList = CuriosUtils.findEquipped(wearer, 'kubecurios_smoke:slot_ops_ring')
+      smokeCheck(equippedList.size() === 1 && equippedList.get(0).slot() === 'kubecurios_probe_extra' && equippedList.get(0).index() === 0,
+        'CuriosUtils.findEquipped returned unexpected result')
+      var slotCopy = CuriosUtils.getSlotItem(wearer, 'kubecurios_probe_extra', 0)
+      slotCopy.setCount(0)
+      smokeCheck(!extra.getStackInSlot(0).isEmpty(), 'CuriosUtils.getSlotItem did not return a defensive copy')
+      smoke.equipmentInventory.setSlotActive('kubecurios_probe_extra', 0, false)
+      smokeCheck(CuriosUtils.getSlotItem(wearer, 'kubecurios_probe_extra', 0).isEmpty(),
+        'Inactive slot must return empty from getSlotItem')
+      smokeCheck(!CuriosUtils.replaceSlot(wearer, 'kubecurios_probe_extra', 0, 'minecraft:amethyst_shard'),
+        'replaceSlot must reject inactive slots')
+      smoke.equipmentInventory.setSlotActive('kubecurios_probe_extra', 0, true)
+      smokeCheck(!CuriosUtils.replaceSlot(wearer, 'kubecurios_probe_extra', 0, 'kubecurios_smoke:does_not_exist'),
+        'replaceSlot must reject invalid item ID')
+      break
+    case 27:
+      near(wearer.getAttributeValue($Attributes.ARMOR), smoke.baseArmor + 2, 'Slot ops armor before CuriosUtils.replaceSlot')
+      smokeCheck(CuriosUtils.replaceSlot(wearer, 'kubecurios_probe_extra', 0, 'kubecurios_smoke:ward_ring'),
+        'CuriosUtils.replaceSlot(itemId) failed')
+      smokeCheck(CuriosUtils.itemId(extra.getStackInSlot(0)) === 'kubecurios_smoke:ward_ring',
+        'CuriosUtils.replaceSlot(itemId) placed wrong item')
+      near(wearer.getAttributeValue($Attributes.ARMOR), smoke.baseArmor,
+        'CuriosUtils.replaceSlot did not immediately remove dynamic armor')
+      smokeCheck(CuriosUtils.replaceSlot(wearer, 'kubecurios_probe_extra', 0, Item.of('minecraft:amethyst_shard')),
+        'CuriosUtils.replaceSlot(stack) failed')
+      smokeCheck(CuriosUtils.itemId(extra.getStackInSlot(0)) === 'minecraft:amethyst_shard',
+        'CuriosUtils.replaceSlot(stack) placed wrong item')
+      smokeCheck(CuriosUtils.clearSlot(wearer, 'kubecurios_probe_extra', 0) && extra.getStackInSlot(0).isEmpty(),
+        'CuriosUtils.clearSlot failed to clear occupied slot')
+      smokeCheck(!CuriosUtils.clearSlot(wearer, 'kubecurios_probe_extra', 0),
+        'CuriosUtils.clearSlot must return false on an empty slot')
+
+      smoke.stacks.setStackInSlot(0, Item.of('kubecurios_smoke:distinct_ring'))
+      smoke.stacks.setStackInSlot(1, Item.of('kubecurios_smoke:distinct_ring'))
+      extra.setStackInSlot(0, Item.of('kubecurios_smoke:distinct_ring'))
+      break
+    case 28:
+      near(wearer.getAttributeValue($Attributes.ARMOR), smoke.baseArmor + 8,
+        'distinctBySlot should deduplicate same slot (+3) and stack across distinct slots (+5)')
+      near(hit(target, smoke.outgoing), 5.28,
+        'distinctBySlot outgoing damage should multiply once per slot type (4 * 1.1 * 1.2)')
+      smokeCheck(wearer.entityTags().contains('kc_distinct_kubecurios_smoke_ring')
+        && wearer.entityTags().contains('kc_distinct_kubecurios_probe_extra')
+        && data.getIntOr('kc_distinct_hits', 0) === 2,
+        'distinctBySlot onHit did not run once per slot type')
+      smokeCheck(CuriosUtils.clearSlot(wearer, 'kubecurios_probe_extra', 0),
+        'CuriosUtils.clearSlot failed on distinct_ring extra slot')
+      near(wearer.getAttributeValue($Attributes.ARMOR), smoke.baseArmor + 3,
+        'Clearing extra slot should remove only the extra slot modifier')
+      smoke.stacks.setStackInSlot(0, air)
+      smoke.stacks.setStackInSlot(1, air)
+      extra.setStackInSlot(0, air)
+      console.info('[KubeCurios slot ops] PASS: slot info, custom data, consume/replace cleanup, CuriosUtils slot ops, findActiveStack and distinctBySlot')
       return true
   }
   smoke.equipmentAt = wearer.tickCount + 5

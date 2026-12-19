@@ -247,7 +247,7 @@ public record CurioActiveSkill(@Nullable String command, int cooldownTicks) {
         if (!server.isSameThread() || !canActivate(player) || !CurioScriptRuntime.beginActivation(player)) {
             return;
         }
-        var equipped = CurioEquipment.snapshot(player, item -> item.activeSkill() != null);
+        var equipped = CurioEquipment.snapshotByItem(player, item -> item.activeSkill() != null);
         long now = server.overworld().getGameTime();
         boolean started = false;
         for (var entry : new TreeMap<>(equipped).entrySet()) {
@@ -272,7 +272,8 @@ public record CurioActiveSkill(@Nullable String command, int cooldownTicks) {
                 CurioCombatEffects.runCommand(player, skill.command);
             }
             if (canActivate(player) && player.level() == level && curio.source().isCurrent(player)) {
-                CurioScriptRuntime.runAction(CurioScripts.Hook.ACTIVATE, player, item, curio, null);
+                CurioScriptRuntime.runAction(CurioScripts.Hook.ACTIVATE, player,
+                        new CurioEquipment.Key(item, curio.slotScope()), curio, null);
             }
         }
         if (started) {

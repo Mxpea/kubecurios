@@ -7,14 +7,22 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
+import org.jetbrains.annotations.Nullable;
 
 /** Display state captured for one tooltip, with a mutable list of output lines. */
 public final class CurioTooltipContext {
     public record State(ItemStack stack, Player player, boolean equipped, int cooldownTicks, int cooldownDuration,
-                 long wearTicks, boolean advanced, Predicate<String> keyDown, int fatalCooldownTicks) {
+                 long wearTicks, boolean advanced, Predicate<String> keyDown, int fatalCooldownTicks,
+                 @Nullable String slot, int slotIndex) {
         public State(ItemStack stack, Player player, boolean equipped, int cooldownTicks, int cooldownDuration,
                      long wearTicks, boolean advanced, Predicate<String> keyDown) {
-            this(stack, player, equipped, cooldownTicks, cooldownDuration, wearTicks, advanced, keyDown, 0);
+            this(stack, player, equipped, cooldownTicks, cooldownDuration, wearTicks, advanced, keyDown, 0, null, -1);
+        }
+
+        public State(ItemStack stack, Player player, boolean equipped, int cooldownTicks, int cooldownDuration,
+                     long wearTicks, boolean advanced, Predicate<String> keyDown, int fatalCooldownTicks) {
+            this(stack, player, equipped, cooldownTicks, cooldownDuration, wearTicks, advanced, keyDown,
+                    fatalCooldownTicks, null, -1);
         }
     }
 
@@ -25,7 +33,8 @@ public final class CurioTooltipContext {
     public CurioTooltipContext(State state, List<Component> lines) {
         this.state = state;
         this.lines = lines;
-        this.item = new CurioItemView(state.stack(), state.player(), state.equipped(), state.cooldownTicks(), state.cooldownDuration());
+        this.item = new CurioItemView(state.stack(), state.player(), state.equipped(),
+                state.cooldownTicks(), state.cooldownDuration(), state.slot(), state.slotIndex());
     }
 
     public void line(Component text) {
@@ -80,6 +89,8 @@ public final class CurioTooltipContext {
     public ItemStack stack() { return item.stack(); }
     public Player player() { return item.player(); }
     public boolean equipped() { return item.equipped(); }
+    public @Nullable String slot() { return item.slot(); }
+    public int slotIndex() { return item.slotIndex(); }
 
     public int getInt(String key, int fallback) { return item.data().getIntOr(key, fallback); }
     public double getDouble(String key, double fallback) { return item.data().getDoubleOr(key, fallback); }

@@ -23,6 +23,7 @@ StartupEvents.registry('item', event => {
 | 方法 | 行为 |
 |---|---|
 | `.slot(slotId)` | 将当前饰品加入指定槽位的白名单。至少声明一个槽位，可以链式声明多个。槽位 ID 使用 `ring` 这样的字符串。 |
+| `.distinctBySlot()` | 可选开关：将命名脚本与动态属性从默认「按物品 ID 全局去重」改为「按 `(物品 ID, 槽位类型)` 去重」。同一槽位类型内仍只触发一次，不同槽位类型可各自生效；冷却、佩戴时长、技能轮盘与 HUD 仍按物品 ID 共享。 |
 | `.attribute(attributeId, amount, operation)` | 为已声明的槽位添加一项装备属性，可以多次调用。 |
 | `.onHurtCommand(command, cooldownTicks[, executor][, chancePercent])` | 受攻击并损失生命后按概率执行一条命令。默认执行者为佩戴者，概率为 100%。 |
 | `.hostileDetectionRangePercent(percent)` | 调整敌对怪物察觉佩戴者的距离。`-40` 表示把原版察觉距离乘 `0.6`。 |
@@ -159,6 +160,7 @@ event.create('kubejs:twisted_ring', 'kubecurios:curio')
 | `ctx.lines()` | 当前提示的可变 `List<Component>`，可插入或替换已有行。 |
 | `ctx.stack()` / `ctx.player()` | 悬停物品栈的副本、当前本地玩家。请将玩家对象用作只读查询。 |
 | `ctx.equipped()` | 当前玩家的启用功能格里是否佩戴同一物品 ID。外观格不参与。 |
+| `ctx.slot()` / `ctx.slotIndex()` | 当前物品所在的启用功能槽 ID 和格子索引；在背包、箱子或未佩戴状态下分别返回 `null` 和 `-1`。 |
 | `ctx.getInt(key, fallback)` / `ctx.getDouble(key, fallback)` | 从物品的 `minecraft:custom_data` 根读取数值，缺失或类型不符时返回默认值。 |
 | `ctx.getString(key, fallback)` / `ctx.getBoolean(key, fallback)` | 从同一组件读取字符串或布尔值，缺失或类型不符时返回默认值。 |
 | `ctx.onCooldown()` / `ctx.cooldownTicks()` / `ctx.cooldownSeconds()` | V 键主动技能是否处于冷却、剩余 tick、剩余秒数（可带小数）。就绪或没有同步数据时返回 `false` 或 `0`。 |
@@ -227,7 +229,7 @@ KubeCurios 1.3.0 起提供下列接口。它们只显示画面，不造成伤害
 - `.slotBadge(ctx => value[, rgb])`：绘制顶角的简短文字、数字或文本组件；默认白色，`null`、空文本或数值 `0` 隐藏。长内容会截短。
 - `.slotBar(ctx => progress, rgb)`：绘制槽底进度条；负值、`NaN` 或空值隐藏，`0–1` 表示充能比例，大于 `1` 按 `1` 绘制。原版耐久条出现时会将自定义条上移。装饰由 NeoForge 物品装饰器绘制，不替代原版冷却遮罩。
 
-两种 provider 接收 `CurioSlotContext`。与动态 Tooltip 一样，可用 `stack()`（副本）、`player()`（只读查询）、`equipped()`、`onCooldown()`、`cooldownProgress()`、`cooldownTicks()`，以及 `getInt/getDouble/getString/getBoolean(key, fallback)`。`clientTick()` 为当前会话的本地客户端 tick 计数。回调可在每帧运行，只适合快速读取和展示；不要在回调中扣资源或执行命令。只有使用 NeoForge 物品装饰器的界面才显示这些效果。
+两种 provider 接收 `CurioSlotContext`。与动态 Tooltip 一样，可用 `stack()`（副本）、`player()`（只读查询）、`equipped()`、`slot()`、`slotIndex()`、`onCooldown()`、`cooldownProgress()`、`cooldownTicks()`，以及 `getInt/getDouble/getString/getBoolean(key, fallback)`。`clientTick()` 为当前会话的本地客户端 tick 计数。回调可在每帧运行，只适合快速读取和展示；不要在回调中扣资源或执行命令。只有使用 NeoForge 物品装饰器的界面才显示这些效果。
 
 ### 战斗 HUD
 
@@ -468,6 +470,12 @@ StartupEvents.registry('item', event => {
 
 | 接口 | 行为 |
 |---|---|
+| `ctx.entity()` / `ctx.itemId()` | 分别返回佩戴者和完整物品 ID。 |
+| `ctx.slot()` / `ctx.slotIndex()` | 返回当前回调来源饰品所在的槽位 ID 和格子索引。 |
+| `ctx.getInt/Double/String/Boolean(key, fallback)` | 从来源饰品的 `minecraft:custom_data` 根读取数据，缺失或类型不符时返回默认值。 |
+| `ctx.setInt/Double/String/Boolean(key, value)` | 向来源饰品的 `minecraft:custom_data` 根写入数据（`setString(key, null)` 移除该键）。在 `equipmentModifiers` 回调、上下文过期或来源格已变化时静默返回 `false`。 |
+| `ctx.consumeCurio()` | 将来源槽位置空并立即清理已失去装备来源的动态属性修饰符。受相同写入限制，成功返回 `true`。 |
+| `ctx.replaceCurio(itemId)` / `ctx.replaceCurio(itemStack)` | 用指定物品 ID 或非空物品栈副本替换来源槽位物品，并立即清理原饰品的动态属性修饰符。受相同写入限制，成功返回 `true`。 |
 | `ctx.countOtherEquipped('#mypack:blood_set')` | 数出匹配标签的启用功能格，排除本次回调的来源格。同款另一件和其他模组饰品也可计入。 |
 | `ctx.equippedTicks()` | 当前佩戴者对该物品 ID 的累计佩戴 tick。同款多件每 tick 只计一次；最后一件卸下、停用或破碎后暂停，再戴同款续算。累计值随存档保留，离线时间不计入。 |
 | `ctx.remainingDurability()` / `ctx.maxDurability()` | 读取来源物品栈的剩余耐久和上限。无耐久时返回 `null`。 |
@@ -486,6 +494,10 @@ StartupEvents.registry('item', event => {
 |---|---|
 | `CuriosWhitelist.allow(slotId, itemId)` | 在启动脚本中把已有物品加入槽位白名单。第二参数使用完整物品 ID。 |
 | `CuriosUtils.isEquipped(entity, slotId)` | 指定槽位只要有一个启用的功能格装备着物品，就返回 `true`。空槽、缺少该槽位或仅外观格有物品时返回 `false`。 |
+| `CuriosUtils.findEquipped(entity, itemId)` | 查找实体所有启用功能格中匹配该物品 ID 的记录列表，按槽位 ID 和索引升序返回；每项提供 `slot()`、`index()`、`itemId()` 和 `stack()`（副本）。 |
+| `CuriosUtils.getSlotItem(entity, slotId, index)` | 读取指定启用功能格的物品副本；槽位无效、停用或为空时返回空栈。 |
+| `CuriosUtils.clearSlot(entity, slotId, index)` | 服务端主线程清空指定启用功能格，并在失去装备来源时立即清理原饰品的动态属性修饰符。成功返回 `true`。 |
+| `CuriosUtils.replaceSlot(entity, slotId, index, itemIdOrStack)` | 服务端主线程替换指定启用功能格（接受物品 ID 字符串或非空 `ItemStack`），并在失去装备来源时立即清理原饰品的动态属性修饰符。成功返回 `true`。 |
 | `CuriosUtils.itemId(stack)` | 从 Java 物品注册表读取完整 ID。空栈或未注册物品返回 `null`。 |
 | `CuriosUtils.setAggro(mob, target)` / `CuriosUtils.clearAggro(mob, target)` | 对指定生物一次性设置或清除目标仇恨。见[生物仇恨](#生物仇恨)。 |
 

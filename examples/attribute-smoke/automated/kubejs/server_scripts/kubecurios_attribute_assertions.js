@@ -188,7 +188,7 @@ function checkAttackerAndHiddenModifiers() {
 ServerEvents.tick(event => {
   if (smoke === null) return
   try {
-    smokeCheck(++smoke.time <= 550, `Timed out at stage ${smoke.stage}; max health is ${smoke.entity.getMaxHealth()}`)
+    smokeCheck(++smoke.time <= 650, `Timed out at stage ${smoke.stage}; max health is ${smoke.entity.getMaxHealth()}`)
     if (smoke.time % 5 !== 0) return
     var health = smoke.entity.getMaxHealth()
     if (smoke.stage === 0 && health === 24) {

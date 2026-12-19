@@ -14,7 +14,7 @@ public final class CurioDetection {
             return vanilla;
         }
         double visibility = vanilla;
-        for (var curio : CurioEquipment.snapshot(wearer, item -> item.hostileDetectionRangePercent() != 0).values()) {
+        for (var curio : CurioEquipment.snapshotByItem(wearer, item -> item.hostileDetectionRangePercent() != 0).values()) {
             visibility = CurioCombatEffects.multiply(visibility, 1.0 + curio.item().hostileDetectionRangePercent() / 100.0);
         }
         return visibility;
