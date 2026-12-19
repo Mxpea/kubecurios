@@ -29,6 +29,7 @@
 - 此前用开发客户端手动验收了真实玩家的穿脱，并确认断开后重新连接同一台服务器时，两枚戒指和 28 点生命上限均保留。
 - 客户端外观验收确认：守卫戒指显示金头盔，血誓戒指显示胸前挂件；戴上真正的钻石头盔后只显示钻石头盔和挂件，卸下两枚戒指后对应外观消失。专用服回归确认外观配置未给实际物品添加原版 `EQUIPPABLE` 组件。
 - `add_multiplied_base`、`add_multiplied_total` 和生命上限以外的属性已通过同一个 Curios 属性接口接入，当前回归没有逐项断言这些数值。
+- 1.4.0 专用开发服自动回归（`runAttributeSmoke`）还验证了：多槽位静态属性与通用 `curio` 槽位生效、主动技能冷却跨死亡重生保留与旧顶层 NBT 键迁移、启动脚本延迟解析 `.script(...)` 与主动技能、未知附魔 ID 异常上下文、`CurioScriptContext` 的 `slot()`/`slotIndex()` 与 `custom_data` 读写、`consumeCurio()`/`replaceCurio(...)` 与 `CuriosUtils` 槽位查询/清空/替换及动态属性立即清理、`equipmentModifiers` 与 `onFatalDamage` 主回调的槽位只读保护、`preventDeath(..., after => ...)` 中的消耗/替换与动态属性清理，以及 `.distinctBySlot()` 按槽位类型去重。客户端 GUI 中的 `slot()`/`slotIndex()` 显示及带修饰键的技能轮盘按键不冲突仍需真实客户端手动复核。
 
 源码工作区可运行 `runAttributeSmoke` 重现自动验证。任务会在 `build/attribute-smoke/run` 中运行专用开发服并在测试结束后停服。构建命令见 [README](../../README.md#编译和自动验证)。
 

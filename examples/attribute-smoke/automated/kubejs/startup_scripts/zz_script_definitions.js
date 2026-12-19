@@ -251,6 +251,44 @@ CurioScripts.define('kubecurios_smoke:slot_ops', {
       if (!ctx.replaceCurio(Item.of('minecraft:amethyst_shard'))) throw new Error('replaceCurio(stack) failed')
       wearer.addTag('kc_replace_stack_ok')
     }
+  },
+  onFatalDamage(ctx) {
+    const wearer = ctx.entity()
+    if (ctx.setInt('blocked_fatal', 1) || ctx.setDouble('blocked_fatal_d', 1.5)
+      || ctx.setString('blocked_fatal_s', 'no') || ctx.setBoolean('blocked_fatal_b', true)
+      || ctx.consumeCurio() || ctx.replaceCurio('minecraft:amethyst_shard')) {
+      throw new Error('onFatalDamage must not mutate the source slot')
+    }
+    wearer.addTag('kc_fatal_readonly_ok')
+    if (wearer.entityTags().contains('kc_fatal_consume')) {
+      return CurioEffects.preventDeath(6, after => {
+        if (after.getInt('blocked_fatal', 0) !== 0 || after.getDouble('blocked_fatal_d', 0) !== 0
+          || after.getString('blocked_fatal_s', '') !== '' || after.getBoolean('blocked_fatal_b', false)) {
+          throw new Error('Read-only onFatalDamage wrote custom_data')
+        }
+        if (!after.setInt('fatal_saved', 1) || after.getInt('fatal_saved', 0) !== 1) {
+          throw new Error('after.setInt failed')
+        }
+        if (!after.consumeCurio()) {
+          throw new Error('after.consumeCurio failed')
+        }
+        if (after.consumeCurio() || after.setInt('after_consume', 1)) {
+          throw new Error('Post-consume mutation in after callback was accepted')
+        }
+        wearer.addTag('kc_fatal_consume_ok')
+      })
+    }
+    if (wearer.entityTags().contains('kc_fatal_replace')) {
+      return CurioEffects.preventDeath(6, after => {
+        if (!after.replaceCurio('kubecurios_smoke:ward_ring')) {
+          throw new Error('after.replaceCurio failed')
+        }
+        if (after.setInt('after_replace', 1)) {
+          throw new Error('Post-replace mutation in after callback was accepted')
+        }
+        wearer.addTag('kc_fatal_replace_ok')
+      })
+    }
   }
 })
 

@@ -805,6 +805,46 @@ function continueEquipmentChecks() {
       smoke.stacks.setStackInSlot(1, air)
       extra.setStackInSlot(0, air)
       console.info('[KubeCurios slot ops] PASS: slot info, custom data, consume/replace cleanup, CuriosUtils slot ops, findActiveStack and distinctBySlot')
+      smoke.stacks.setStackInSlot(0, Item.of('kubecurios_smoke:slot_ops_ring'))
+      break
+    case 29:
+      near(wearer.getAttributeValue($Attributes.ARMOR), smoke.baseArmor + 2, 'Slot ops armor before fatal consume')
+      wearer.removeTag('kc_fatal_readonly_ok')
+      wearer.removeTag('kc_fatal_consume_ok')
+      wearer.addTag('kc_fatal_consume')
+      wearer.setHealth(20)
+      scriptedHit(wearer, wearer.damageSources().fall(), 100)
+      wearer.removeTag('kc_fatal_consume')
+      smokeCheck(wearer.isAlive(), 'onFatalDamage consume did not save wearer')
+      near(wearer.getHealth(), 6, 'onFatalDamage consume recovery health')
+      smokeCheck(wearer.entityTags().contains('kc_fatal_readonly_ok') && wearer.entityTags().contains('kc_fatal_consume_ok'),
+        'Fatal consume callbacks did not complete')
+      smokeCheck(smoke.stacks.getStackInSlot(0).isEmpty(), 'after.consumeCurio did not clear the source slot')
+      near(wearer.getAttributeValue($Attributes.ARMOR), smoke.baseArmor,
+        'after.consumeCurio did not immediately remove dynamic armor')
+      smokeCheck(CuriosUtils.resetFatalDamageCooldown(wearer, 'kubecurios_smoke:slot_ops_ring'),
+        'Could not reset fatal cooldown after consume')
+      smoke.stacks.setStackInSlot(0, Item.of('kubecurios_smoke:slot_ops_ring'))
+      break
+    case 30:
+      near(wearer.getAttributeValue($Attributes.ARMOR), smoke.baseArmor + 2, 'Slot ops armor before fatal replace')
+      wearer.removeTag('kc_fatal_readonly_ok')
+      wearer.removeTag('kc_fatal_replace_ok')
+      wearer.addTag('kc_fatal_replace')
+      wearer.setHealth(20)
+      scriptedHit(wearer, wearer.damageSources().fall(), 100)
+      wearer.removeTag('kc_fatal_replace')
+      smokeCheck(wearer.isAlive(), 'onFatalDamage replace did not save wearer')
+      near(wearer.getHealth(), 6, 'onFatalDamage replace recovery health')
+      smokeCheck(wearer.entityTags().contains('kc_fatal_readonly_ok') && wearer.entityTags().contains('kc_fatal_replace_ok'),
+        'Fatal replace callbacks did not complete')
+      smokeCheck(CuriosUtils.itemId(smoke.stacks.getStackInSlot(0)) === 'kubecurios_smoke:ward_ring',
+        'after.replaceCurio placed wrong item')
+      near(wearer.getAttributeValue($Attributes.ARMOR), smoke.baseArmor,
+        'after.replaceCurio did not immediately remove dynamic armor')
+      smoke.stacks.setStackInSlot(0, air)
+      CuriosUtils.resetFatalDamageCooldown(wearer, 'kubecurios_smoke:slot_ops_ring')
+      console.info('[KubeCurios fatal slot ops] PASS: read-only onFatalDamage and post-protection consume/replace cleanup')
       return true
   }
   smoke.equipmentAt = wearer.tickCount + 5

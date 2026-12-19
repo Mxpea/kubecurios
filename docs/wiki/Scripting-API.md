@@ -23,8 +23,8 @@ StartupEvents.registry('item', event => {
 | 方法 | 行为 |
 |---|---|
 | `.slot(slotId)` | 将当前饰品加入指定槽位的白名单。至少声明一个槽位，可以链式声明多个。槽位 ID 使用 `ring` 这样的字符串。 |
-| `.distinctBySlot()` | 可选开关：将命名脚本与动态属性从默认「按物品 ID 全局去重」改为「按 `(物品 ID, 槽位类型)` 去重」。同一槽位类型内仍只触发一次，不同槽位类型可各自生效；冷却、佩戴时长、技能轮盘与 HUD 仍按物品 ID 共享。 |
-| `.attribute(attributeId, amount, operation)` | 为已声明的槽位添加一项装备属性，可以多次调用。 |
+| `.distinctBySlot()` | 可选开关（1.4.0 起）：将命名脚本与动态属性从默认「按物品 ID 全局去重」改为「按 `(物品 ID, 槽位类型)` 去重」。同一槽位类型内仍只触发一次，不同槽位类型可各自生效；冷却、佩戴时长、技能轮盘与 HUD 仍按物品 ID 共享。 |
+| `.attribute(attributeId, amount, operation)` | 为已声明的槽位（含通用 `curio` 槽位）添加一项装备属性，可以多次调用。 |
 | `.onHurtCommand(command, cooldownTicks[, executor][, chancePercent])` | 受攻击并损失生命后按概率执行一条命令。默认执行者为佩戴者，概率为 100%。 |
 | `.hostileDetectionRangePercent(percent)` | 调整敌对怪物察觉佩戴者的距离。`-40` 表示把原版察觉距离乘 `0.6`。 |
 | `.provokeNeutralMobs(radius)` | 持续激怒半径内可攻击佩戴者的中立生物。`0` 关闭效果。 |
@@ -159,8 +159,8 @@ event.create('kubejs:twisted_ring', 'kubecurios:curio')
 | `ctx.bar(label, current, max, segments)` | 绘制绿灰文本进度条和百分比。比例限制在 `0–100%`，无有效上限时显示 `0%`，段数限制在 `1–64`。 |
 | `ctx.lines()` | 当前提示的可变 `List<Component>`，可插入或替换已有行。 |
 | `ctx.stack()` / `ctx.player()` | 悬停物品栈的副本、当前本地玩家。请将玩家对象用作只读查询。 |
-| `ctx.equipped()` | 当前玩家的启用功能格里是否佩戴同一物品 ID。外观格不参与。 |
-| `ctx.slot()` / `ctx.slotIndex()` | 当前物品所在的启用功能槽 ID 和格子索引；在背包、箱子或未佩戴状态下分别返回 `null` 和 `-1`。 |
+| `ctx.equipped()` | 当前玩家的启用功能格里是否佩戴同一物品 ID（只要佩戴着同款，背包里的同款副本也会看到 `true`）。外观格不参与。 |
+| `ctx.slot()` / `ctx.slotIndex()` | （1.4.0 起）仅对当前处于启用功能格的**这一件物品实例**返回槽位 ID 和格子索引；背包中的同款副本、箱子或未佩戴状态下分别返回 `null` 和 `-1`。按槽位分支展示时应直接判断 `ctx.slot() != null`。 |
 | `ctx.getInt(key, fallback)` / `ctx.getDouble(key, fallback)` | 从物品的 `minecraft:custom_data` 根读取数值，缺失或类型不符时返回默认值。 |
 | `ctx.getString(key, fallback)` / `ctx.getBoolean(key, fallback)` | 从同一组件读取字符串或布尔值，缺失或类型不符时返回默认值。 |
 | `ctx.onCooldown()` / `ctx.cooldownTicks()` / `ctx.cooldownSeconds()` | V 键主动技能是否处于冷却、剩余 tick、剩余秒数（可带小数）。就绪或没有同步数据时返回 `false` 或 `0`。 |
@@ -229,7 +229,7 @@ KubeCurios 1.3.0 起提供下列接口。它们只显示画面，不造成伤害
 - `.slotBadge(ctx => value[, rgb])`：绘制顶角的简短文字、数字或文本组件；默认白色，`null`、空文本或数值 `0` 隐藏。长内容会截短。
 - `.slotBar(ctx => progress, rgb)`：绘制槽底进度条；负值、`NaN` 或空值隐藏，`0–1` 表示充能比例，大于 `1` 按 `1` 绘制。原版耐久条出现时会将自定义条上移。装饰由 NeoForge 物品装饰器绘制，不替代原版冷却遮罩。
 
-两种 provider 接收 `CurioSlotContext`。与动态 Tooltip 一样，可用 `stack()`（副本）、`player()`（只读查询）、`equipped()`、`slot()`、`slotIndex()`、`onCooldown()`、`cooldownProgress()`、`cooldownTicks()`，以及 `getInt/getDouble/getString/getBoolean(key, fallback)`。`clientTick()` 为当前会话的本地客户端 tick 计数。回调可在每帧运行，只适合快速读取和展示；不要在回调中扣资源或执行命令。只有使用 NeoForge 物品装饰器的界面才显示这些效果。
+两种 provider 接收 `CurioSlotContext`。与动态 Tooltip 一样，可用 `stack()`（副本）、`player()`（只读查询）、`equipped()`、`slot()`、`slotIndex()`（1.4.0 起）、`onCooldown()`、`cooldownProgress()`、`cooldownTicks()`，以及 `getInt/getDouble/getString/getBoolean(key, fallback)`。注意 `ctx.equipped()` 判断玩家是否已佩戴此类饰品，而 `ctx.slot()` / `ctx.slotIndex()` 仅对当前处于激活功能格的这件物品实例返回槽位（背包中的同款副本 `ctx.slot()` 为 `null`、`ctx.slotIndex()` 为 `-1`）；按槽位分支展示时应直接判断 `ctx.slot() != null`。`clientTick()` 为当前会话的本地客户端 tick 计数。回调可在每帧运行，只适合快速读取和展示；不要在回调中扣资源或执行命令。只有使用 NeoForge 物品装饰器的界面才显示这些效果。
 
 ### 战斗 HUD
 
@@ -356,7 +356,7 @@ StartupEvents.registry('item', event => {
 })
 ```
 
-`onActiveCommand` 在服务端以佩戴者为执行者、在其当前位置运行。使用命名效果时，可在 `CurioScripts.define` 中写 `onActivate(ctx)`，并用 `.activeSkillCooldown(200)` 设置冷却。同一件饰品同时声明命令与回调时，两者共用一次冷却，先运行命令。冷却从开始激活时计时，摘下重戴不会刷新。活着且处于非旁观模式的玩家可以激活技能。
+`onActiveCommand` 在服务端以佩戴者为执行者、在其当前位置运行。使用命名效果时，可在 `CurioScripts.define` 中写 `onActivate(ctx)`，并用 `.activeSkillCooldown(200)` 设置冷却。同一件饰品同时声明命令与回调时，两者共用一次冷却，先运行命令。冷却从开始激活时计时，摘下重戴不会刷新；从 1.4.0 起，主动技能冷却也会跨死亡重生保留。活着且处于非旁观模式的玩家可以激活技能。
 
 从 1.3.2 起，可在 `onActivate(ctx)` 中用 `ctx.setActiveSkillCooldown(ticks)` 覆盖本次激活的冷却，传入正整数 tick。成功时返回 `true`，冷却在回调结束后同步。`CuriosUtils.activeSkillCooldownDeadline(player, itemId)` 可在服务端读取该物品的冷却截止 tick，使用主世界的游戏时间。没有已记录的冷却时返回 `0`。已到期的记录仍可读取，判断是否在冷却时应与当前主世界游戏时间比较。
 
@@ -449,7 +449,7 @@ StartupEvents.registry('item', event => {
 })
 ```
 
-免死成功后的效果可以作为第二个参数传入，只有生命恢复、死亡事件取消后才调用。冷却在回调前生效。后续回调内可以操作冷却或执行命令。 `after` 回调可返回 `CurioEffects.damageDurability(amount)`，对仍在原启用功能格的来源饰品结算耐久。回调内必须使用传入的 `after`，外层 `ctx` 此时已经过期，相关操作会静默返回 `false`。
+从 1.4.0 起，`onFatalDamage` 主回调的槽位写操作（`consumeCurio`、`replaceCurio`、`setInt`/`setDouble`/`setString`/`setBoolean`）均为只读并返回 `false`，以避免在免死校验前变更来源格导致免死失效。免死时的饰品消耗、替换或自定义数据写入必须放在 `CurioEffects.preventDeath(health, after => ...)` 的 `after` 回调中。免死成功后的效果作为第二个参数传入，只有生命恢复、死亡事件取消后才调用，且冷却在回调前生效；`after` 上下文可写，并可继续操作冷却、执行命令，或返回 `CurioEffects.damageDurability(amount)` 对仍在原启用功能格的来源饰品结算耐久。回调内必须使用传入的 `after`，外层 `ctx` 此时已经过期，相关操作会静默返回 `false`。
 
 ```js
 .onFatalDamage(1200, ctx => {
@@ -471,11 +471,11 @@ StartupEvents.registry('item', event => {
 | 接口 | 行为 |
 |---|---|
 | `ctx.entity()` / `ctx.itemId()` | 分别返回佩戴者和完整物品 ID。 |
-| `ctx.slot()` / `ctx.slotIndex()` | 返回当前回调来源饰品所在的槽位 ID 和格子索引。 |
-| `ctx.getInt/Double/String/Boolean(key, fallback)` | 从来源饰品的 `minecraft:custom_data` 根读取数据，缺失或类型不符时返回默认值。 |
-| `ctx.setInt/Double/String/Boolean(key, value)` | 向来源饰品的 `minecraft:custom_data` 根写入数据（`setString(key, null)` 移除该键）。在 `equipmentModifiers` 回调、上下文过期或来源格已变化时静默返回 `false`。 |
-| `ctx.consumeCurio()` | 将来源槽位置空并立即清理已失去装备来源的动态属性修饰符。受相同写入限制，成功返回 `true`。 |
-| `ctx.replaceCurio(itemId)` / `ctx.replaceCurio(itemStack)` | 用指定物品 ID 或非空物品栈副本替换来源槽位物品，并立即清理原饰品的动态属性修饰符。受相同写入限制，成功返回 `true`。 |
+| `ctx.slot()` / `ctx.slotIndex()` | （1.4.0 起）返回当前回调来源饰品所在的槽位 ID 和格子索引。 |
+| `ctx.getInt/Double/String/Boolean(key, fallback)` | （1.4.0 起）从来源饰品的 `minecraft:custom_data` 根读取数据，缺失或类型不符时返回默认值。 |
+| `ctx.setInt/Double/String/Boolean(key, value)` | （1.4.0 起）向来源饰品的 `minecraft:custom_data` 根写入数据（`setString(key, null)` 移除该键）。在 `equipmentModifiers` 与 `onFatalDamage` 主回调、上下文过期或来源格已变化时均为只读并静默返回 `false`；免死时的写入须放在 `CurioEffects.preventDeath(health, after => ...)` 的 `after` 回调中。 |
+| `ctx.consumeCurio()` | （1.4.0 起）将来源槽位置空并立即清理已失去装备来源的动态属性修饰符。在 `equipmentModifiers` 与 `onFatalDamage` 主回调中为只读并返回 `false`；免死消耗须放在 `preventDeath` 的 `after` 回调中。成功返回 `true`。 |
+| `ctx.replaceCurio(itemId)` / `ctx.replaceCurio(itemStack)` | （1.4.0 起）用指定物品 ID 或非空物品栈副本替换来源槽位物品，并立即清理原饰品的动态属性修饰符。在 `equipmentModifiers` 与 `onFatalDamage` 主回调中为只读并返回 `false`；免死替换须放在 `preventDeath` 的 `after` 回调中。成功返回 `true`。 |
 | `ctx.countOtherEquipped('#mypack:blood_set')` | 数出匹配标签的启用功能格，排除本次回调的来源格。同款另一件和其他模组饰品也可计入。 |
 | `ctx.equippedTicks()` | 当前佩戴者对该物品 ID 的累计佩戴 tick。同款多件每 tick 只计一次；最后一件卸下、停用或破碎后暂停，再戴同款续算。累计值随存档保留，离线时间不计入。 |
 | `ctx.remainingDurability()` / `ctx.maxDurability()` | 读取来源物品栈的剩余耐久和上限。无耐久时返回 `null`。 |
@@ -494,10 +494,10 @@ StartupEvents.registry('item', event => {
 |---|---|
 | `CuriosWhitelist.allow(slotId, itemId)` | 在启动脚本中把已有物品加入槽位白名单。第二参数使用完整物品 ID。 |
 | `CuriosUtils.isEquipped(entity, slotId)` | 指定槽位只要有一个启用的功能格装备着物品，就返回 `true`。空槽、缺少该槽位或仅外观格有物品时返回 `false`。 |
-| `CuriosUtils.findEquipped(entity, itemId)` | 查找实体所有启用功能格中匹配该物品 ID 的记录列表，按槽位 ID 和索引升序返回；每项提供 `slot()`、`index()`、`itemId()` 和 `stack()`（副本）。 |
-| `CuriosUtils.getSlotItem(entity, slotId, index)` | 读取指定启用功能格的物品副本；槽位无效、停用或为空时返回空栈。 |
-| `CuriosUtils.clearSlot(entity, slotId, index)` | 服务端主线程清空指定启用功能格，并在失去装备来源时立即清理原饰品的动态属性修饰符。成功返回 `true`。 |
-| `CuriosUtils.replaceSlot(entity, slotId, index, itemIdOrStack)` | 服务端主线程替换指定启用功能格（接受物品 ID 字符串或非空 `ItemStack`），并在失去装备来源时立即清理原饰品的动态属性修饰符。成功返回 `true`。 |
+| `CuriosUtils.findEquipped(entity, itemId)` | （1.4.0 起）查找实体所有启用功能格中匹配该物品 ID 的记录列表，按槽位 ID 和索引升序返回；每项提供 `slot()`、`index()`、`itemId()` 和 `stack()`（副本）。 |
+| `CuriosUtils.getSlotItem(entity, slotId, index)` | （1.4.0 起）读取指定启用功能格的物品副本；槽位无效、停用或为空时返回空栈。 |
+| `CuriosUtils.clearSlot(entity, slotId, index)` | （1.4.0 起）服务端主线程清空指定启用功能格，并在失去装备来源时立即清理原饰品的动态属性修饰符。成功返回 `true`。 |
+| `CuriosUtils.replaceSlot(entity, slotId, index, itemIdOrStack)` | （1.4.0 起）服务端主线程替换指定启用功能格（接受物品 ID 字符串或非空 `ItemStack`），并在失去装备来源时立即清理原饰品的动态属性修饰符。成功返回 `true`。 |
 | `CuriosUtils.itemId(stack)` | 从 Java 物品注册表读取完整 ID。空栈或未注册物品返回 `null`。 |
 | `CuriosUtils.setAggro(mob, target)` / `CuriosUtils.clearAggro(mob, target)` | 对指定生物一次性设置或清除目标仇恨。见[生物仇恨](#生物仇恨)。 |
 

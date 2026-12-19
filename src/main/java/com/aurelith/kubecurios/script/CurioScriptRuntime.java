@@ -240,7 +240,7 @@ public final class CurioScriptRuntime {
             case Damage damage -> new CurioScriptContext.Combat(wearer, scopeKey, curio.source(), ticks, report, damage);
             case Death death -> new CurioScriptContext.CombatSource(wearer, scopeKey, curio.source(), ticks, report, death);
         };
-        if (hook == CurioScripts.Hook.MODIFIERS) {
+        if (hook == CurioScripts.Hook.MODIFIERS || hook == CurioScripts.Hook.FATAL_DAMAGE) {
             context.markReadOnlySlot();
         }
         if (hook == CurioScripts.Hook.ACTIVATE) {

@@ -39,7 +39,7 @@ StartupEvents.registry('item', event => {
 - `.slot(id)` 可重复调用。它声明物品适用的槽位，不创建槽位或分配给实体。槽位 ID 是不带命名空间的字符串。
 - 在 Curios 数据包中定义并分配槽位，例如使用[示例槽位 JSON](examples/attribute-smoke/datapack/data/kubecurios_smoke/curios/slots/kubecurios_smoke_ring.json)。槽位必须引用 `kubecurios:whitelist`。只引用它就是严格白名单；若同时保留 `curios:tag` 等验证器，任一通过即可。模组不会改写现有 `ring`。
 - `.attribute(id, amount, operation)` 通过 Curios 的数据组件添加属性，只作用于声明的槽位。支持 `add_value`（别名 `addition`）、`add_multiplied_base` 和 `add_multiplied_total`。
-- `CuriosUtils.isEquipped(entity, 'kubecurios_smoke_ring')` 查询该槽是否有正在生效的功能装备，不包括外观栏。`CuriosUtils.itemId(stack)` 从 Java 注册表读取 ID，空栈返回 `null`。
+- `CuriosUtils.isEquipped(entity, 'kubecurios_smoke_ring')` 查询该槽是否有正在生效的功能装备，不包括外观栏。`CuriosUtils.itemId(stack)` 从 Java 注册表读取 ID，空栈返回 `null`。1.4.0 起还提供 `CuriosUtils.findEquipped`、`getSlotItem`、`clearSlot` 和 `replaceSlot` 用于查询与受控修改启用功能格，详见[白名单与查询](docs/wiki/Scripting-API.md#白名单与查询)。
 - `onEquip` 和 `onUnequip` 在服务端功能槽生效或失效时调用。回调可通过 `ctx.entity()`、`ctx.slot()`、`ctx.index()` 和 `ctx.itemId()` 获取佩戴者、槽位、索引及物品 ID。`onUnequip` 的 ID 始终是被取下的物品。重连或槽位激活状态变动也可能触发生命周期回调。修改注册脚本或回调后需要重启。
 
 ## 为饰品添加战斗效果
@@ -61,7 +61,7 @@ StartupEvents.registry('item', event => {
 
 同款饰品共享触发冷却，伤害倍率按物品 ID 去重。`.hideAttribute()` 隐藏自动生成的属性提示，保留手写提示。详见[内置战斗效果](docs/wiki/Scripting-API.md#内置战斗效果)。
 
-`.script(id)` 支持通过 `CurioScripts.define(...)` 注册条件伤害、定期回调与临时属性。使用示例见[命名脚本效果](docs/wiki/Scripting-API.md#命名脚本效果)。
+`.script(id)` 支持通过 `CurioScripts.define(...)` 注册条件伤害、定期回调与临时属性。1.4.0 起支持 `.distinctBySlot()` 按槽位类型去重，并在回调上下文提供 `ctx.slot()`、`ctx.slotIndex()`、`custom_data` 读写及 `consumeCurio()` / `replaceCurio(...)`（`equipmentModifiers` 与 `onFatalDamage` 主回调为只读，免死消耗/替换须放在 `preventDeath` 的 `after` 回调中）。使用示例见[命名脚本效果](docs/wiki/Scripting-API.md#命名脚本效果)。
 
 `.hostileDetectionRangePercent(-40)` 可缩短敌对怪物察觉佩戴者的距离。`.onActiveCommand(command, cooldownTicks)` 和 `onActivate(ctx)` 支持主动技能，默认按 **V** 发动。详见[察觉距离和主动技能](docs/wiki/Scripting-API.md#敌对怪物察觉距离)。
 
