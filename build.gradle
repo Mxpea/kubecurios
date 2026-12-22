@@ -147,10 +147,19 @@ if (localModsPath.present) {
 
 // Smoke fixtures are staged only for the isolated server, never in the mod JAR.
 def smokeDirectory = layout.buildDirectory.dir('attribute-smoke/run')
+var stageAttributeSmokeScripts = tasks.register('stageAttributeSmokeScripts', Sync) {
+    into smokeDirectory.map { it.dir('kubejs') }
+    from 'examples/attribute-smoke/automated/kubejs'
+    from 'examples/attribute-smoke/kubejs'
+    preserve {
+        include 'config/**'
+        include 'README.txt'
+    }
+}
 var stageAttributeSmoke = tasks.register('stageAttributeSmoke', Copy) {
+    dependsOn stageAttributeSmokeScripts
     into smokeDirectory
-    from 'examples/attribute-smoke/automated'
-    from('examples/attribute-smoke/kubejs') { into 'kubejs' }
+    from('examples/attribute-smoke/automated') { exclude 'kubejs/**' }
     from('examples/attribute-smoke/datapack') { into 'world/datapacks/kubecurios_attribute_smoke' }
 }
 tasks.named('runAttributeSmoke').configure {
@@ -178,7 +187,7 @@ tasks.named('runAttributeSmoke').configure {
                 '[KubeCurios fatal slot ops] PASS: read-only onFatalDamage and post-protection consume/replace cleanup',
                 '[KubeCurios debug commands] PASS: inspect, cooldown active/fatal/reset, weartime, validate, fatalorder, diagnostics, glow clear and permissions',
                 '[KubeCurios audit startup] PASS: holdTooltip and holdDynamicTooltip reject null title',
-                '[KubeCurios audit fixes] PASS: inline wear time, universal whitelist, modifier IDs, dead combat guards, mid-loop unequip, slot-checked equip callbacks, null guards, tooltip line(null) and provoke radius format',
+                '[KubeCurios audit fixes] PASS: inline wear time, universal whitelist, modifier IDs, dead combat guards, mid-loop unequip, slot-checked equip callbacks, null guards, tooltip line(null), provoke radius format and wear time zero-reset resync',
                 "Curio 'kubecurios_smoke:missing_script' references undefined script 'kubecurios_smoke:undefined'",
                 '[KubeCurios smoke] PASS: whitelist, existing item, helper, max health 20 -> 24 -> 28 -> 24 -> 20, command cooldown, signed damage, armor and tooltip visibility',
                 "Curios whitelist item 'kubecurios_smoke:missing_item' is not registered for slot 'kubecurios_smoke_ring'",

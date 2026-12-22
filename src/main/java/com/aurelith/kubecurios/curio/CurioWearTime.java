@@ -29,6 +29,7 @@ import net.neoforged.neoforge.network.event.RegisterPayloadHandlersEvent;
 import net.neoforged.neoforge.network.registration.NetworkRegistry;
 import net.neoforged.neoforge.registries.DeferredRegister;
 import net.neoforged.neoforge.registries.NeoForgeRegistries;
+import org.jetbrains.annotations.Nullable;
 
 public final class CurioWearTime {
     public record DisplayTime(String itemId, long baseTotalTicks, long activeStartGameTime) {
@@ -157,18 +158,47 @@ public final class CurioWearTime {
     }
 
     // Compare after all Curios slots tick. Multiple copies of one item still represent one timer.
+    private Set<String> activeItems(long tick) {
+        if (observedTick != tick || observed.isEmpty()) {
+            return Set.of();
+        }
+        var active = new HashSet<String>(observed.size());
+        for (String item : observed) {
+            if (items.containsKey(item)) {
+                active.add(item);
+            }
+        }
+        return active;
+    }
+
+    private @Nullable Sync nextSync(long tick, long gameTime) {
+        Set<String> active = activeItems(tick);
+        if (!fullSyncPending && syncedActive.equals(active)) {
+            return null;
+        }
+        var entries = new ArrayList<DisplayTime>(items.size());
+        items.forEach((item, counter) -> entries.add(new DisplayTime(item, counter.total, active.contains(item) ? gameTime : -1L)));
+        syncedActive = Set.copyOf(active);
+        fullSyncPending = false;
+        return new Sync(List.copyOf(entries));
+    }
+
+    public static @Nullable Sync pollSync(@Nullable ServerPlayer player, long tick, long gameTime) {
+        var time = player == null ? null : player.getExistingDataOrNull(TIME);
+        return time == null ? null : time.nextSync(tick, gameTime);
+    }
+
     private void syncIfChanged(ServerPlayer player, long tick, long gameTime) {
-        Set<String> active = observedTick == tick ? observed : Set.of();
+        Set<String> active = activeItems(tick);
         if (!fullSyncPending && syncedActive.equals(active)) {
             return;
         }
         if (player.connection != null && player.connection.getConnection().isConnected()
                 && NetworkRegistry.hasChannel(player.connection, Sync.TYPE.id())) {
-            var entries = new ArrayList<DisplayTime>(items.size());
-            items.forEach((item, counter) -> entries.add(new DisplayTime(item, counter.total, active.contains(item) ? gameTime : -1L)));
-            PacketDistributor.sendToPlayer(player, new Sync(entries));
-            syncedActive = Set.copyOf(active);
-            fullSyncPending = false;
+            var sync = nextSync(tick, gameTime);
+            if (sync != null) {
+                PacketDistributor.sendToPlayer(player, sync);
+            }
         }
     }
 
@@ -193,7 +223,11 @@ public final class CurioWearTime {
         String key = id.toString();
         if (ticks == 0) {
             var time = entity.getExistingDataOrNull(TIME);
-            var removed = time == null ? null : time.items.remove(key);
+            if (time == null) {
+                return false;
+            }
+            time.observed.remove(key);
+            var removed = time.items.remove(key);
             if (removed == null) {
                 return false;
             }

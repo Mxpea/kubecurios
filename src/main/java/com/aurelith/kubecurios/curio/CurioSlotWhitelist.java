@@ -4,6 +4,7 @@ import com.aurelith.kubecurios.KubeCurios;
 import com.aurelith.kubecurios.MyCuriosUtils;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
@@ -76,12 +77,11 @@ public final class CurioSlotWhitelist {
 
             var slot = slots.get(slotId);
             if (CurioSlot.CURIO.equals(slotId)) {
-                boolean anyWhitelistSlot = slots.values().stream()
-                        .anyMatch(type -> type.getValidators().contains(VALIDATOR));
-                boolean assigned = playerSlots.containsKey(slotId)
-                        || BuiltInRegistries.ENTITY_TYPE.stream()
-                                .anyMatch(type -> CuriosSlotTypes.getDefaultEntitySlotTypes(type, false).containsKey(slotId));
-                if (!anyWhitelistSlot && !assigned) {
+                boolean anyAssignedWhitelistSlot = slots.entrySet().stream()
+                        .anyMatch(slotEntry -> slotEntry.getValue().getValidators().contains(VALIDATOR)
+                                && isAssignedToAnyEntity(slotEntry.getKey(), playerSlots));
+                boolean assigned = isAssignedToAnyEntity(slotId, playerSlots);
+                if (!anyAssignedWhitelistSlot && !assigned) {
                     diagnostics.add(new Diagnostic(true,
                             "Curios slot '" + slotId + "' is not assigned to any entity (items: " + items + ")"));
                 }
@@ -97,9 +97,7 @@ public final class CurioSlotWhitelist {
                         "Curios slot '" + slotId + "' does not reference validator '" + VALIDATOR + "' (items: " + items + ")"));
             }
             if (!playerSlots.containsKey(slotId)) {
-                boolean assigned = BuiltInRegistries.ENTITY_TYPE.stream()
-                        .anyMatch(type -> CuriosSlotTypes.getDefaultEntitySlotTypes(type, false).containsKey(slotId));
-                if (assigned) {
+                if (isAssignedToOtherEntity(slotId)) {
                     diagnostics.add(new Diagnostic(false,
                             "Curios slot '" + slotId + "' is assigned to other entities only (items: " + items + ")"));
                 } else {
@@ -112,6 +110,15 @@ public final class CurioSlotWhitelist {
             }
         }
         return List.copyOf(diagnostics);
+    }
+
+    private static boolean isAssignedToAnyEntity(String slotId, Map<String, ?> playerSlots) {
+        return playerSlots.containsKey(slotId) || isAssignedToOtherEntity(slotId);
+    }
+
+    private static boolean isAssignedToOtherEntity(String slotId) {
+        return BuiltInRegistries.ENTITY_TYPE.stream()
+                .anyMatch(type -> CuriosSlotTypes.getDefaultEntitySlotTypes(type, false).containsKey(slotId));
     }
 
     public static void validate() {

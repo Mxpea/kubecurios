@@ -10,6 +10,11 @@ const $AuditFixCurioTooltipCtx = Java.loadClass('com.aurelith.kubecurios.visual.
 const $AuditFixCurioTooltipState = Java.loadClass('com.aurelith.kubecurios.visual.CurioTooltipContext$State')
 const $AuditFixActiveSkill = Java.loadClass('com.aurelith.kubecurios.script.CurioActiveSkill')
 const $AuditFixWhitelist = Java.loadClass('com.aurelith.kubecurios.curio.CurioSlotWhitelist')
+const $AuditFixWearTime = Java.loadClass('com.aurelith.kubecurios.curio.CurioWearTime')
+const $AuditFixSlotContext = Java.loadClass('top.theillusivec4.curios.api.SlotContext')
+const $AuditFixFakePlayerFactory = Java.loadClass('net.neoforged.neoforge.common.util.FakePlayerFactory')
+const $AuditFixGameProfile = Java.loadClass('com.mojang.authlib.GameProfile')
+const $AuditFixUUID = Java.loadClass('java.util.UUID')
 const $AuditFixTranslatable = Java.loadClass('net.minecraft.network.chat.contents.TranslatableContents')
 const $AuditFixList = Java.loadClass('java.util.List')
 const $AuditFixArrayList = Java.loadClass('java.util.ArrayList')
@@ -197,6 +202,62 @@ ServerEvents.tick(event => {
       auditFixState.extra6.setStackInSlot(0, Item.of('minecraft:air'))
       z6.getCapability($AuditFixCuriosCap.INVENTORY).getCurios().get('kubecurios_smoke_ring').getStacks()
         .setStackInSlot(0, Item.of('kubecurios_smoke:audit_wrong_slot'))
+
+      // Review fix 1: CurioWearTime.set(..., 0) after same-tick tick must not leave stale syncedActive
+      let wearPlayer = $AuditFixFakePlayerFactory.get(level, new $AuditFixGameProfile($AuditFixUUID.randomUUID(), 'WearSyncProbe'))
+      let chargedStack = Item.of('kubecurios_smoke:charged_ring')
+      let slotCtx = new $AuditFixSlotContext('kubecurios_smoke_ring', wearPlayer, 0, false, true)
+      let t0 = event.server.getTickCount()
+      let g0 = level.getLevelData().getGameTime()
+      chargedStack.getItem().curioTick(slotCtx, chargedStack)
+      smokeCheck($AuditFixWearTime.get(wearPlayer, 'kubecurios_smoke:charged_ring') === 1,
+        'WearSyncProbe initial curioTick did not record 1 tick')
+      let sync1 = $AuditFixWearTime.pollSync(wearPlayer, t0, g0)
+      smokeCheck(sync1 !== null && sync1.items().size() === 1
+        && sync1.items().get(0).baseTotalTicks() === 1
+        && sync1.items().get(0).activeStartGameTime() === g0,
+        'WearSyncProbe initial pollSync did not emit active entry')
+      smokeCheck($AuditFixWearTime.set(wearPlayer, 'kubecurios_smoke:charged_ring', 0),
+        'WearSyncProbe same-tick set(..., 0) should return true')
+      let syncZero = $AuditFixWearTime.pollSync(wearPlayer, t0, g0)
+      smokeCheck(syncZero !== null && syncZero.items().isEmpty(),
+        'WearSyncProbe set(..., 0) pollSync did not emit empty clear packet')
+      // Also cover tick -> set(..., 0) -> pollSync without an intermediate pollSync
+      let wearPlayer2 = $AuditFixFakePlayerFactory.get(level, new $AuditFixGameProfile($AuditFixUUID.randomUUID(), 'WearSyncProbe2'))
+      let slotCtx2 = new $AuditFixSlotContext('kubecurios_smoke_ring', wearPlayer2, 0, false, true)
+      chargedStack.getItem().curioTick(slotCtx2, chargedStack)
+      smokeCheck($AuditFixWearTime.set(wearPlayer2, 'kubecurios_smoke:charged_ring', 0),
+        'WearSyncProbe2 same-tick set(..., 0) should return true')
+      let syncZero2 = $AuditFixWearTime.pollSync(wearPlayer2, t0, g0)
+      smokeCheck(syncZero2 !== null && syncZero2.items().isEmpty(),
+        'WearSyncProbe2 pollSync after tick+reset did not emit empty clear packet')
+      auditFixState.wearPlayer = wearPlayer
+      auditFixState.wearPlayer2 = wearPlayer2
+      auditFixState.wearStack = chargedStack
+      auditFixState.wearSlotCtx = slotCtx
+      auditFixState.wearSlotCtx2 = slotCtx2
+    }
+
+    if (auditFixState.tick === 11 && auditFixState.wearPlayer) {
+      let t1 = event.server.getTickCount()
+      let g1 = level.getLevelData().getGameTime()
+      auditFixState.wearStack.getItem().curioTick(auditFixState.wearSlotCtx, auditFixState.wearStack)
+      smokeCheck($AuditFixWearTime.get(auditFixState.wearPlayer, 'kubecurios_smoke:charged_ring') === 1,
+        'WearSyncProbe next-tick curioTick did not resume counting')
+      let syncResume = $AuditFixWearTime.pollSync(auditFixState.wearPlayer, t1, g1)
+      smokeCheck(syncResume !== null && syncResume.items().size() === 1
+        && syncResume.items().get(0).baseTotalTicks() === 1
+        && syncResume.items().get(0).activeStartGameTime() === g1,
+        'WearSyncProbe next-tick pollSync was swallowed by stale syncedActive')
+      smokeCheck($AuditFixWearTime.pollSync(auditFixState.wearPlayer, t1, g1) === null,
+        'WearSyncProbe redundant pollSync in same tick should return null')
+
+      auditFixState.wearStack.getItem().curioTick(auditFixState.wearSlotCtx2, auditFixState.wearStack)
+      let syncResume2 = $AuditFixWearTime.pollSync(auditFixState.wearPlayer2, t1, g1)
+      smokeCheck(syncResume2 !== null && syncResume2.items().size() === 1
+        && syncResume2.items().get(0).baseTotalTicks() === 1
+        && syncResume2.items().get(0).activeStartGameTime() === g1,
+        'WearSyncProbe2 next-tick pollSync was swallowed by stale syncedActive')
     }
 
     if (auditFixState.tick === 16 && auditFixState.z3) {
@@ -216,7 +277,7 @@ ServerEvents.tick(event => {
 
       auditFixState.entities.forEach(e => { if (!e.isRemoved()) e.discard() })
       auditFixState = null
-      console.info('[KubeCurios audit fixes] PASS: inline wear time, universal whitelist, modifier IDs, dead combat guards, mid-loop unequip, slot-checked equip callbacks, null guards, tooltip line(null) and provoke radius format')
+      console.info('[KubeCurios audit fixes] PASS: inline wear time, universal whitelist, modifier IDs, dead combat guards, mid-loop unequip, slot-checked equip callbacks, null guards, tooltip line(null), provoke radius format and wear time zero-reset resync')
     }
   } catch (err) {
     stopSmoke(event.server, err)
