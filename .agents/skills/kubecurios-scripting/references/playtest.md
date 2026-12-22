@@ -10,7 +10,7 @@
 | --- | --- |
 | Java | 64 位 Java 25；确认服务端和启动器实际使用的 Java，检查 `java -version`，不要只看系统默认版本 |
 | Minecraft / NeoForge | `26.1.2` / `26.1.2.130` |
-| KubeCurios | `1.4.0`（`kubecurios-1.4.0.jar`，或经确认的目标构建） |
+| KubeCurios | `1.4.1`（`kubecurios-1.4.1.jar`，或经确认的目标构建） |
 | KubeJS | `26.1.2-8.0.8`（NeoForge） |
 | Rhino | `2101.2.8-build.91` |
 | Curios API | `15.0.0+26.1.2`（NeoForge） |
