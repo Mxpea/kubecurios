@@ -845,8 +845,127 @@ function continueEquipmentChecks() {
       smoke.stacks.setStackInSlot(0, air)
       CuriosUtils.resetFatalDamageCooldown(wearer, 'kubecurios_smoke:slot_ops_ring')
       console.info('[KubeCurios fatal slot ops] PASS: read-only onFatalDamage and post-protection consume/replace cleanup')
+      checkDebugCommands(wearer.getServer())
       return true
   }
   smoke.equipmentAt = wearer.tickCount + 5
   return false
+}
+
+function expectCommandError(dispatcher, source, command, expectedText) {
+  try {
+    dispatcher.execute(command, source)
+  } catch (error) {
+    var errMsg = String(error)
+    if (errMsg.includes(expectedText)) return
+    throw new Error(`Unexpected error for '${command}': ${errMsg}`)
+  }
+  throw new Error(`Command should have failed: ${command}`)
+}
+
+function checkDebugCommands(server) {
+  const $PermissionSet = Java.loadClass('net.minecraft.server.permissions.PermissionSet')
+  const $WearTime = Java.loadClass('com.aurelith.kubecurios.curio.CurioWearTime')
+  const dispatcher = server.getCommands().getDispatcher()
+  const op = server.createCommandSourceStack().withSuppressedOutput()
+  const nonOp = server.createCommandSourceStack().withPermission($PermissionSet.NO_PERMISSIONS).withSuppressedOutput()
+  const selector = '@e[tag=kc_script_wearer,limit=1]'
+  const wearer = smoke.entity
+  const player = smoke.skillPlayer
+
+  smokeCheck(dispatcher.getRoot().getChild('kc') === null, 'Must not register /kc alias')
+  expectCommandError(dispatcher, nonOp, 'kubecurios fatalorder', 'Unknown')
+
+  smoke.stacks.setStackInSlot(0, Item.of('kubecurios_smoke:rpg_ward'))
+  smokeCheck(dispatcher.execute(`kubecurios inspect ${selector}`, op) === 1,
+    'inspect should report 1 active curio')
+
+  // Fatal cooldown via command and non-fatal rejection
+  smokeCheck(dispatcher.execute(`kubecurios cooldown fatal ${selector} kubecurios_smoke:rpg_ward 2.5`, op) === 1,
+    'cooldown fatal should return 1 on change')
+  smokeCheck(CuriosUtils.fatalDamageCooldownRemaining(wearer, 'kubecurios_smoke:rpg_ward') === 50,
+    'cooldown fatal did not set 50 ticks')
+  smokeCheck(dispatcher.execute(`kubecurios cooldown fatal ${selector} kubecurios_smoke:rpg_ward 2.5`, op) === 0,
+    'cooldown fatal should return 0 when unchanged')
+  expectCommandError(dispatcher, op,
+    `kubecurios cooldown fatal ${selector} kubecurios_smoke:appearance_probe 2.5`,
+    'no onFatalDamage')
+
+  // Active cooldown helpers & command node presence (FakePlayer is not in PlayerList)
+  smokeCheck(dispatcher.getRoot().getChild('kubecurios').getChild('cooldown').getChild('active') !== null,
+    'cooldown active command node missing')
+  smokeCheck($EquipmentActiveSkill.setCooldownSeconds(player, 'kubecurios_smoke:shadow_ring', 2.5, true),
+    'CurioActiveSkill.setCooldownSeconds failed on smoke player')
+  smokeCheck($EquipmentActiveSkill.remainingTicks(player, 'kubecurios_smoke:shadow_ring') === 50,
+    'CurioActiveSkill.remainingTicks did not return 50')
+  smokeCheck($EquipmentActiveSkill.resetAllCooldowns(player) === 1
+    && $EquipmentActiveSkill.remainingTicks(player, 'kubecurios_smoke:shadow_ring') === 0,
+    'CurioActiveSkill.resetAllCooldowns did not clear active cooldown')
+  if (server.getPlayerList().getPlayerByName(player.getName().getString()) !== null) {
+    smokeCheck(dispatcher.execute(`kubecurios cooldown active ${player.getName().getString()} kubecurios_smoke:shadow_ring 2.5`, op) === 1,
+      'cooldown active command failed on listed player')
+    smokeCheck(dispatcher.execute(`kubecurios cooldown active ${player.getName().getString()} kubecurios_smoke:shadow_ring 0`, op) === 1,
+      'cooldown active clear failed on listed player')
+  }
+
+  // Reset all cooldowns on wearer
+  smokeCheck(dispatcher.execute(`kubecurios cooldown reset ${selector}`, op) === 1,
+    'cooldown reset should clear 1 active fatal cooldown')
+  smokeCheck(CuriosUtils.fatalDamageCooldownRemaining(wearer, 'kubecurios_smoke:rpg_ward') === 0,
+    'cooldown reset left fatal cooldown remaining')
+  smokeCheck(dispatcher.execute(`kubecurios cooldown reset ${selector}`, op) === 0,
+    'cooldown reset should return 0 when no cooldowns remain')
+
+  // Wear time set/add/get and clamping (clear prior equipment-test ticks first)
+  $WearTime.set(wearer, 'kubecurios_smoke:charged_ring', 0)
+  smokeCheck(dispatcher.execute(`kubecurios weartime set ${selector} kubecurios_smoke:charged_ring 100`, op) === 1,
+    'weartime set 100 failed')
+  smokeCheck(dispatcher.execute(`kubecurios weartime set ${selector} kubecurios_smoke:charged_ring 100`, op) === 0,
+    'weartime set 100 should return 0 when unchanged')
+  smokeCheck(dispatcher.execute(`kubecurios weartime add ${selector} kubecurios_smoke:charged_ring 25`, op) === 125,
+    'weartime add 25 returned wrong total')
+  smokeCheck(dispatcher.execute(`kubecurios weartime get ${selector} kubecurios_smoke:charged_ring`, op) === 125,
+    'weartime get returned wrong total')
+  smokeCheck(dispatcher.execute(`kubecurios weartime add ${selector} kubecurios_smoke:charged_ring -999`, op) === 0
+    && $WearTime.get(wearer, 'kubecurios_smoke:charged_ring') === 0,
+    'weartime add negative did not clamp to 0')
+  smokeCheck(dispatcher.execute(`kubecurios weartime set ${selector} kubecurios_smoke:charged_ring 50`, op) === 1
+    && dispatcher.execute(`kubecurios weartime set ${selector} kubecurios_smoke:charged_ring 0`, op) === 1
+    && $WearTime.get(wearer, 'kubecurios_smoke:charged_ring') === 0,
+    'weartime set 0 did not clear key')
+  smokeCheck(dispatcher.execute(`kubecurios weartime set ${selector} kubecurios_smoke:charged_ring 9223372036854775802`, op) === 1,
+    'weartime set near Long.MAX_VALUE failed')
+  smokeCheck(dispatcher.execute(`kubecurios weartime add ${selector} kubecurios_smoke:charged_ring 100`, op) === 2147483647,
+    'weartime add overflow did not clamp return value to Integer.MAX_VALUE')
+  smokeCheck(dispatcher.execute(`kubecurios weartime set ${selector} kubecurios_smoke:charged_ring 9223372036854775807`, op) === 0,
+    'weartime add overflow did not clamp stored value to Long.MAX_VALUE')
+  smokeCheck(dispatcher.execute(`kubecurios weartime set ${selector} kubecurios_smoke:charged_ring 9223372036854775806`, op) === 1,
+    'weartime set Long.MAX_VALUE - 1 should report a change')
+  $WearTime.set(wearer, 'kubecurios_smoke:charged_ring', 0)
+  expectCommandError(dispatcher, op,
+    `kubecurios weartime get ${selector} minecraft:stone`,
+    'not a registered KubeCurios curio')
+
+  // Validate & fatalorder
+  smokeCheck(dispatcher.execute('kubecurios validate', op) >= 4,
+    'validate should report fixture warnings')
+  smokeCheck(dispatcher.execute('kubecurios fatalorder', op) >= 7,
+    'fatalorder should list all fatal-damage smoke curios')
+
+  // Diagnostics list/clear
+  const diagCount = dispatcher.execute('kubecurios diagnostics list', op)
+  smokeCheck(diagCount >= 1, 'diagnostics list should contain earlier kc_throw diagnostics')
+  smokeCheck(dispatcher.execute('kubecurios diagnostics clear', op) === diagCount,
+    'diagnostics clear count did not match diagnostics list')
+  smokeCheck(dispatcher.execute('kubecurios diagnostics list', op) === 0,
+    'diagnostics list should be empty after clear')
+
+  // Glow clear via entity-bound source
+  const playerOp = op.withEntity(player)
+  smokeCheck(CuriosUtils.setEntityGlow(player, wearer, 0xff0000, 20), 'Could not set glow before command test')
+  smokeCheck(dispatcher.execute('kubecurios glow clear', playerOp) === 1, 'glow clear should return 1')
+  smokeCheck(dispatcher.execute('kubecurios glow clear', playerOp) === 0, 'glow clear should return 0 when empty')
+
+  smoke.stacks.setStackInSlot(0, Item.of('minecraft:air'))
+  console.info('[KubeCurios debug commands] PASS: inspect, cooldown active/fatal/reset, weartime, validate, fatalorder, diagnostics, glow clear and permissions')
 }

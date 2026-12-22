@@ -1,11 +1,14 @@
 package com.aurelith.kubecurios.combat;
 
+import com.aurelith.kubecurios.curio.CurioBuilder;
 import com.aurelith.kubecurios.curio.CurioEquipment;
 import com.aurelith.kubecurios.script.CurioScriptRuntime;
 import com.aurelith.kubecurios.script.CurioScripts.Hook;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.List;
 import java.util.Map;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.tags.DamageTypeTags;
 import net.minecraft.world.entity.LivingEntity;
@@ -13,13 +16,25 @@ import net.neoforged.bus.api.EventPriority;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.neoforge.event.entity.living.LivingDeathEvent;
 
-final class CurioDeathEffects {
+public final class CurioDeathEffects {
     private static final Comparator<Map.Entry<CurioEquipment.Key, CurioEquipment.Equipped>> FATAL_DAMAGE_ORDER = Comparator
             .comparingInt((Map.Entry<CurioEquipment.Key, CurioEquipment.Equipped> entry) -> entry.getValue().item().fatalDamagePriority())
             .reversed()
             .thenComparing(Map.Entry::getKey);
 
     private CurioDeathEffects() {}
+
+    public static List<CurioBuilder.ScriptedCurioItem> fatalDamageOrder() {
+        var order = new ArrayList<CurioBuilder.ScriptedCurioItem>();
+        for (var item : BuiltInRegistries.ITEM) {
+            if (item instanceof CurioBuilder.ScriptedCurioItem curio && curio.hasHandler(Hook.FATAL_DAMAGE)) {
+                order.add(curio);
+            }
+        }
+        order.sort(Comparator.comparingInt(CurioBuilder.ScriptedCurioItem::fatalDamagePriority).reversed()
+                .thenComparing(item -> BuiltInRegistries.ITEM.getKey(item).toString()));
+        return List.copyOf(order);
+    }
 
     static void register(IEventBus gameBus) {
         gameBus.addListener(EventPriority.LOWEST, CurioDeathEffects::onDeath);
@@ -72,7 +87,7 @@ final class CurioDeathEffects {
         var victim = event.getEntity();
         var source = event.getSource();
         if (!(victim.level() instanceof ServerLevel level) || !(source.getEntity() instanceof LivingEntity killer)
-                || killer == victim || killer.level() != level) {
+                || killer == victim || killer.level() != level || !killer.isAlive()) {
             return;
         }
         var equipped = CurioEquipment.snapshot(killer, item -> item.hasHandler(Hook.KILL));
@@ -82,7 +97,7 @@ final class CurioDeathEffects {
         var death = new CurioScriptRuntime.Death(killer, victim, source);
         // Queue explicitly so vanilla finishes the death and its drops before invoking script code.
         server.schedule(server.wrapRunnable(() -> {
-            if (!event.isCanceled() && killer.level() == level && !killer.isRemoved()) {
+            if (!event.isCanceled() && killer.level() == level && killer.isAlive()) {
                 CurioScriptRuntime.notifyKill(killer, death, equipped);
             }
         }));

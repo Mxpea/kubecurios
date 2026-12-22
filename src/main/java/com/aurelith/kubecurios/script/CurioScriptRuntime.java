@@ -7,9 +7,12 @@ import com.aurelith.kubecurios.curio.CurioWearTime;
 import dev.latvian.mods.rhino.NativeArray;
 import dev.latvian.mods.rhino.Undefined;
 import dev.latvian.mods.rhino.Wrapper;
+import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.IdentityHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
@@ -43,6 +46,46 @@ public final class CurioScriptRuntime {
             implements CombatEvent {}
     public record Death(@Nullable LivingEntity attacker, LivingEntity target, DamageSource source) implements CombatEvent {}
     private record Diagnostic(String item, String script, CurioScripts.Hook hook) {}
+    public record DiagnosticEntry(String level, String item, String script, String hook)
+            implements Comparable<DiagnosticEntry> {
+        private static final Comparator<DiagnosticEntry> ORDER = Comparator
+                .comparing(DiagnosticEntry::level)
+                .thenComparing(DiagnosticEntry::item)
+                .thenComparing(DiagnosticEntry::script)
+                .thenComparing(DiagnosticEntry::hook);
+
+        @Override
+        public int compareTo(DiagnosticEntry other) {
+            return ORDER.compare(this, other);
+        }
+    }
+
+    public static List<DiagnosticEntry> diagnostics(MinecraftServer server) {
+        var state = SERVERS.get(server);
+        if (state == null || (state.logged.isEmpty() && state.exceptions.isEmpty())) {
+            return List.of();
+        }
+        var entries = new ArrayList<DiagnosticEntry>(state.logged.size() + state.exceptions.size());
+        for (var entry : state.logged) {
+            entries.add(new DiagnosticEntry("warn", entry.item(), entry.script(), entry.hook().scriptName()));
+        }
+        for (var entry : state.exceptions) {
+            entries.add(new DiagnosticEntry("error", entry.item(), entry.script(), entry.hook().scriptName()));
+        }
+        entries.sort(null);
+        return List.copyOf(entries);
+    }
+
+    public static int clearDiagnostics(MinecraftServer server) {
+        var state = SERVERS.get(server);
+        if (state == null) {
+            return 0;
+        }
+        int cleared = state.logged.size() + state.exceptions.size();
+        state.logged.clear();
+        state.exceptions.clear();
+        return cleared;
+    }
     private record ActiveCall(LivingEntity entity, CurioEquipment.Key key, CurioScripts.Hook hook) {}
     private record ModifierKey(AttributeInstance instance, Identifier id, CurioEquipment.Key scope) {}
 
@@ -77,7 +120,7 @@ public final class CurioScriptRuntime {
     public static void notifyDamage(CurioScripts.Hook hook, LivingEntity wearer, Damage damage,
                              Map<CurioEquipment.Key, CurioEquipment.Equipped> equipped) {
         new TreeMap<>(equipped).forEach((key, curio) -> {
-            if (curio.source().isCurrent(wearer)) {
+            if (wearer.isAlive() && curio.source().isCurrent(wearer)) {
                 runAction(hook, wearer, key, curio, damage);
             }
         });
@@ -85,7 +128,7 @@ public final class CurioScriptRuntime {
 
     public static void notifyKill(LivingEntity wearer, Death death, Map<CurioEquipment.Key, CurioEquipment.Equipped> equipped) {
         new TreeMap<>(equipped).forEach((key, curio) -> {
-            if (curio.source().isCurrent(wearer)) {
+            if (wearer.isAlive() && curio.source().isCurrent(wearer)) {
                 runAction(CurioScripts.Hook.KILL, wearer, key, curio, death);
             }
         });
@@ -176,7 +219,15 @@ public final class CurioScriptRuntime {
         }
         var equipped = new TreeMap<>(CurioEquipment.snapshot(wearer));
         var desired = new HashMap<ModifierKey, AttributeModifier>();
+        boolean slotChangedMidLoop = false;
         for (var entry : equipped.entrySet()) {
+            if (!wearer.isAlive()) {
+                break;
+            }
+            if (!entry.getValue().source().isCurrent(wearer)) {
+                slotChangedMidLoop = true;
+                continue;
+            }
             desired.putAll(invoke(CurioScripts.Hook.MODIFIERS, wearer, entry.getKey(), entry.getValue(), null,
                     result -> readModifiers(wearer, entry.getKey(), result), Map.of()));
         }
@@ -184,10 +235,15 @@ public final class CurioScriptRuntime {
             clear(level.getServer(), wearer);
             return;
         }
+        if (!desired.isEmpty() && (slotChangedMidLoop
+                || equipped.values().stream().anyMatch(curio -> !curio.source().isCurrent(wearer)))) {
+            var current = CurioEquipment.snapshot(wearer);
+            desired.keySet().removeIf(key -> !current.containsKey(key.scope()));
+        }
         update(level.getServer(), wearer, desired);
         if (wearer.tickCount % 20 == 0) {
             equipped.forEach((key, curio) -> {
-                if (curio.source().isCurrent(wearer)) {
+                if (wearer.isAlive() && curio.source().isCurrent(wearer)) {
                     runAction(CurioScripts.Hook.TICK, wearer, key, curio, null);
                 }
             });
@@ -321,12 +377,19 @@ public final class CurioScriptRuntime {
                 () -> new IllegalArgumentException("Unknown attribute " + attribute.id()));
         var instance = wearer.getAttribute(holder);
         if (instance != null) {
-            String slotSegment = scope.slotScope() == null ? "" : scope.slotScope() + "/";
-            var id = Identifier.fromNamespaceAndPath(KubeCurios.MODID,
-                    "script/" + item.getNamespace() + "/" + item.getPath() + "/" + slotSegment
-                            + attribute.operation().getSerializedName());
+            String encodedItemPath = encodePathSegment(item.getPath());
+            String modifierPath = scope.slotScope() == null
+                    ? "script/shared/" + item.getNamespace() + "/" + encodedItemPath + "/"
+                            + attribute.operation().getSerializedName()
+                    : "script/distinct/" + item.getNamespace() + "/" + encodedItemPath + "/"
+                            + encodePathSegment(scope.slotScope()) + "/" + attribute.operation().getSerializedName();
+            var id = Identifier.fromNamespaceAndPath(KubeCurios.MODID, modifierPath);
             modifiers.put(new ModifierKey(instance, id, scope), new AttributeModifier(id, attribute.amount(), attribute.operation()));
         }
+    }
+
+    private static String encodePathSegment(String value) {
+        return value.replace("_", "__").replace("/", "_s");
     }
 
     private static void update(MinecraftServer server, LivingEntity wearer, Map<ModifierKey, AttributeModifier> desired) {

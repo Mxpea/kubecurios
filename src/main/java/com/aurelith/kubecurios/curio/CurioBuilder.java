@@ -173,9 +173,20 @@ public final class CurioBuilder extends ItemBuilder {
     }
 
     public CurioBuilder holdTooltip(String key, Component title, Component... lines) {
+        if (key == null) {
+            throw new IllegalArgumentException("Curio holdTooltip requires a non-null key for " + id);
+        }
+        if (title == null) {
+            throw new IllegalArgumentException("Curio holdTooltip requires a non-null title for " + id);
+        }
         String normalized = key.strip().toLowerCase(Locale.ROOT);
-        if (normalized.isEmpty() || lines.length == 0) {
+        if (normalized.isEmpty() || lines == null || lines.length == 0) {
             throw new IllegalArgumentException("Curio holdTooltip requires a key and at least one detail line for " + id);
+        }
+        for (int i = 0; i < lines.length; i++) {
+            if (lines[i] == null) {
+                throw new IllegalArgumentException("Curio holdTooltip detail line " + i + " must not be null for " + id);
+            }
         }
         heldTooltips.add(new HeldTooltip(normalized, title, List.of(lines), null));
         return this;
@@ -220,6 +231,12 @@ public final class CurioBuilder extends ItemBuilder {
     }
 
     public CurioBuilder holdDynamicTooltip(String key, Component title, Consumer<CurioTooltipContext> callback) {
+        if (key == null) {
+            throw new IllegalArgumentException("Curio holdDynamicTooltip requires a non-null key for " + id);
+        }
+        if (title == null) {
+            throw new IllegalArgumentException("Curio holdDynamicTooltip requires a non-null title for " + id);
+        }
         String normalized = key.strip().toLowerCase(Locale.ROOT);
         if (normalized.isEmpty()) {
             throw new IllegalArgumentException("Curio holdDynamicTooltip requires a key for " + id);
@@ -425,7 +442,8 @@ public final class CurioBuilder extends ItemBuilder {
             }
             activeSkillTooltipIndex = tooltips.size();
             if (provokeRadius > 0) {
-                tooltips.add(Component.translatable("kubecurios.tooltip.aggro.provoke", provokeRadius).withStyle(ChatFormatting.RED));
+                tooltips.add(Component.translatable("kubecurios.tooltip.aggro.provoke",
+                        CurioCombatEffects.formatNumber(provokeRadius)).withStyle(ChatFormatting.RED));
             }
             for (var filter : ignoredHostileMobs) {
                 tooltips.add(Component.translatable("kubecurios.tooltip.aggro.ignore", filter.label()).withStyle(ChatFormatting.BLUE));
@@ -632,6 +650,10 @@ public final class CurioBuilder extends ItemBuilder {
             return itemAppearances;
         }
 
+        private boolean tracksWearTime() {
+            return script() != null || !inlineHandlers.isEmpty() || hasDynamicTooltips;
+        }
+
         @Override
         public void curioTick(SlotContext context, ItemStack stack) {
             var wearer = context.entity();
@@ -639,7 +661,7 @@ public final class CurioBuilder extends ItemBuilder {
                     || stack.isEmpty() || !(wearer.level() instanceof ServerLevel level)) {
                 return;
             }
-            if (script() != null || hasDynamicTooltips) {
+            if (tracksWearTime()) {
                 String item = MyCuriosUtils.itemId(stack);
                 if (item != null) {
                     CurioWearTime.tick(wearer, item, level.getServer().getTickCount());
@@ -662,7 +684,8 @@ public final class CurioBuilder extends ItemBuilder {
 
         private void invokeCallback(String name, Consumer<EquipContext> callback, SlotContext context, ItemStack stack) {
             var entity = context.entity();
-            if (callback == null || entity == null || entity.level().isClientSide() || context.cosmetic()) {
+            if (callback == null || entity == null || entity.level().isClientSide() || context.cosmetic()
+                    || !appliesTo(context.identifier())) {
                 return;
             }
             String itemId = MyCuriosUtils.itemId(stack);

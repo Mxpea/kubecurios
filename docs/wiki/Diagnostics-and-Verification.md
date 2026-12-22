@@ -33,6 +33,25 @@
 
 源码工作区可运行 `runAttributeSmoke` 重现自动验证。任务会在 `build/attribute-smoke/run` 中运行专用开发服并在测试结束后停服。构建命令见 [README](../../README.md#编译和自动验证)。
 
+## OP 调试命令
+
+所有内置调试命令统一挂在 `/kubecurios` 根命令下（不注册 `/kc` 等短别名），仅对拥有 `Permissions.COMMANDS_GAMEMASTER`（OP）权限的命令源开放。支持按条件过滤的已注册饰品 ID Tab 补全。
+
+| 命令 | 权限/输出 | 说明与返回值 |
+|---|---|---|
+| `/kubecurios inspect [target]` | 只读 | 检查目标（默认执行者，`LivingEntity`）当前已生效的 KubeCurios 饰品，按物品 ID 升序输出槽位（`slotId#index`）、命名脚本 ID、主动/免死剩余冷却与优先级、累计佩戴时间。返回生效饰品数量。 |
+| `/kubecurios cooldown reset [target]` | 修改 | 清空目标的全部免死冷却（若目标为玩家，同时清空并统一同步全部主动技能冷却），并清理 NBT 中已过期的残留键。返回实际处于冷却中被清除的条目总数。 |
+| `/kubecurios cooldown active <player> <item> <seconds>` | 修改 | 设置或清除（`0`）玩家指定主动技能饰品的剩余冷却（秒数向上取整为 tick，并同步客户端）。有变更返回 `1`，未变更返回 `0`。 |
+| `/kubecurios cooldown fatal <target> <item> <seconds>` | 修改 | 设置或清除（`0`）目标指定免死饰品的剩余冷却（秒数向上取整为 tick）。有变更返回 `1`，未变更返回 `0`。 |
+| `/kubecurios weartime get <target> <item>` | 只读 | 查询目标指定已注册饰品的累计佩戴 tick 与秒数。返回钳制到 `Integer.MAX_VALUE` 的 tick 数。 |
+| `/kubecurios weartime set <target> <item> <ticks>` | 修改 | 设置累计佩戴时长（`ticks >= 0`；为 `0` 时移除持久化键，玩家会触发客户端 Tooltip 同步）。有变更返回 `1`，未变更返回 `0`。 |
+| `/kubecurios weartime add <target> <item> <ticks>` | 修改 | 增减累计佩戴时长（支持正负整数，结果安全钳制在 `[0, Long.MAX_VALUE]`，玩家有变更时同步客户端）。返回钳制到 `Integer.MAX_VALUE` 的更新后 tick 数。 |
+| `/kubecurios validate` | 只读 | 复用启动期白名单校验逻辑并将 `[WARN]` / `[INFO]` 诊断回显到聊天栏（无告警时提示通过）。返回告警条数。 |
+| `/kubecurios fatalorder` | 只读 | 按优先级降序（同级按物品 ID 升序）列出全部已注册免死饰品的物品 ID、优先级与默认冷却。返回总数。 |
+| `/kubecurios diagnostics list` | 只读 | 按稳定顺序回显当前服务端去重记录的脚本告警（`warn`）与异常（`error`）条目。返回条数。 |
+| `/kubecurios diagnostics clear` | 修改 | 清空当前服务端的脚本诊断去重集合，便于无需重启复测脚本报错。返回清除的总条数。 |
+| `/kubecurios glow clear [player]` | 修改 | 清除玩家（默认执行者）的全部自定义单玩家生物描边。有清除返回 `1`，无活跃描边返回 `0`。 |
+
 ## 重连后当前血量变为 20
 
 玩家断开后重新连接同一台仍在运行的服务器时，Minecraft 会重新加载玩家数据。当前血量先被当时的上限裁剪，Curios 稍后才重新应用饰品的临时属性。在对照测试里，移除 KubeCurios 后，用带 Curios 原生加成的紫水晶碎片仍能复现这个加载顺序。保存时为 `28/28`，加载时为 `20/20`，Curios 应用属性后变为 `20/28`。

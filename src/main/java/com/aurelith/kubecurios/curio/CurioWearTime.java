@@ -13,6 +13,7 @@ import net.minecraft.network.codec.ByteBufCodecs;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.resources.Identifier;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.level.storage.ValueInput;
@@ -175,5 +176,68 @@ public final class CurioWearTime {
         var time = wearer.getExistingDataOrNull(TIME);
         var counter = time == null ? null : time.items.get(item);
         return counter == null ? 0 : counter.total;
+    }
+
+    public static boolean set(LivingEntity entity, String itemId, long ticks) {
+        if (ticks < 0) {
+            throw new IllegalArgumentException("Wear time ticks must be nonnegative");
+        }
+        if (entity == null || itemId == null || !(entity.level() instanceof ServerLevel level)
+                || !level.getServer().isSameThread()) {
+            return false;
+        }
+        var id = Identifier.tryParse(itemId);
+        if (id == null) {
+            return false;
+        }
+        String key = id.toString();
+        if (ticks == 0) {
+            var time = entity.getExistingDataOrNull(TIME);
+            var removed = time == null ? null : time.items.remove(key);
+            if (removed == null) {
+                return false;
+            }
+            if (entity instanceof ServerPlayer) {
+                time.fullSyncPending = true;
+            }
+            return removed.total != 0;
+        }
+        var time = entity.getData(TIME);
+        var counter = time.items.get(key);
+        if (counter != null && counter.total == ticks) {
+            return false;
+        }
+        if (counter == null) {
+            time.items.put(key, new Counter(ticks));
+        } else {
+            counter.total = ticks;
+        }
+        if (entity instanceof ServerPlayer) {
+            time.fullSyncPending = true;
+        }
+        return true;
+    }
+
+    public static long add(LivingEntity entity, String itemId, long delta) {
+        if (entity == null || itemId == null) {
+            return 0;
+        }
+        var id = Identifier.tryParse(itemId);
+        if (id == null) {
+            return 0;
+        }
+        String key = id.toString();
+        long current = get(entity, key);
+        if (!(entity.level() instanceof ServerLevel level) || !level.getServer().isSameThread()) {
+            return current;
+        }
+        long next;
+        if (delta >= 0) {
+            next = delta > Long.MAX_VALUE - current ? Long.MAX_VALUE : current + delta;
+        } else {
+            next = current + delta < 0 ? 0 : current + delta;
+        }
+        set(entity, key, next);
+        return next;
     }
 }

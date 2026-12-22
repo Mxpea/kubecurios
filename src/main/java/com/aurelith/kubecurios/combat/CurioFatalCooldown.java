@@ -4,9 +4,9 @@ import com.aurelith.kubecurios.KubeCurios;
 import com.aurelith.kubecurios.curio.CurioBuilder;
 import com.aurelith.kubecurios.script.CurioScripts;
 import java.util.ArrayList;
-import java.util.HashSet;
+import java.util.HashMap;
 import java.util.List;
-import java.util.Set;
+import java.util.Map;
 import java.util.UUID;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.nbt.CompoundTag;
@@ -30,7 +30,8 @@ import net.neoforged.neoforge.network.registration.NetworkRegistry;
 /** Persistent per-wearer cooldowns, mirrored to the owning player on changes. */
 public final class CurioFatalCooldown {
     private static final String COOLDOWNS = "kubecurios:fatal_damage_cooldowns";
-    private static final Set<UUID> PENDING = new HashSet<>();
+    private static final int SYNC_TIMEOUT_TICKS = 100;
+    private static final Map<UUID, Long> PENDING = new HashMap<>();
 
     public record Entry(String itemId, int remainingTicks) {
         static final StreamCodec<RegistryFriendlyByteBuf, Entry> CODEC = StreamCodec.composite(
@@ -90,15 +91,48 @@ public final class CurioFatalCooldown {
         if (ticks == 0) deadlines.remove(itemId); else deadlines.putLong(itemId, deadline);
         storage.put(COOLDOWNS, deadlines);
         if (entity instanceof Player) data.put(Player.PERSISTED_NBT_TAG, storage);
-        if (entity instanceof ServerPlayer player) PENDING.add(player.getUUID());
+        if (entity instanceof ServerPlayer player) markPending(player);
         return true;
     }
 
+    public static int resetAll(LivingEntity entity) {
+        if (entity == null || !(entity.level() instanceof ServerLevel level) || !level.getServer().isSameThread()) {
+            return 0;
+        }
+        var storage = storage(entity);
+        var deadlines = storage.getCompoundOrEmpty(COOLDOWNS);
+        if (deadlines.isEmpty()) {
+            return 0;
+        }
+        long now = level.getServer().overworld().getGameTime();
+        int cleared = 0;
+        for (String itemId : deadlines.keySet()) {
+            if (deadlines.getLongOr(itemId, 0) > now) {
+                cleared++;
+            }
+        }
+        storage.remove(COOLDOWNS);
+        if (entity instanceof Player) {
+            entity.getPersistentData().put(Player.PERSISTED_NBT_TAG, storage);
+        }
+        if (cleared > 0 && entity instanceof ServerPlayer player) {
+            markPending(player);
+        }
+        return cleared;
+    }
+
+    private static void markPending(ServerPlayer player) {
+        var server = player.level().getServer();
+        if (server != null) {
+            PENDING.put(player.getUUID(), server.getTickCount() + (long) SYNC_TIMEOUT_TICKS);
+        }
+    }
+
     private static void login(PlayerEvent.PlayerLoggedInEvent event) {
-        if (event.getEntity() instanceof ServerPlayer player) PENDING.add(player.getUUID());
+        if (event.getEntity() instanceof ServerPlayer player) markPending(player);
     }
     private static void respawn(PlayerEvent.PlayerRespawnEvent event) {
-        if (event.getEntity() instanceof ServerPlayer player) PENDING.add(player.getUUID());
+        if (event.getEntity() instanceof ServerPlayer player) markPending(player);
     }
     private static void logout(PlayerEvent.PlayerLoggedOutEvent event) { PENDING.remove(event.getEntity().getUUID()); }
     private static void stop(ServerStoppedEvent event) { PENDING.clear(); }
@@ -106,9 +140,22 @@ public final class CurioFatalCooldown {
     private static void tick(ServerTickEvent.Post event) {
         if (PENDING.isEmpty()) return;
         var server = event.getServer();
-        for (var player : server.getPlayerList().getPlayers()) {
-            if (!PENDING.contains(player.getUUID()) || player.connection == null || !player.connection.getConnection().isConnected()
-                    || !NetworkRegistry.hasChannel(player.connection, Sync.TYPE.id())) continue;
+        long nowTick = server.getTickCount();
+        var iterator = PENDING.entrySet().iterator();
+        while (iterator.hasNext()) {
+            var entry = iterator.next();
+            var player = server.getPlayerList().getPlayer(entry.getKey());
+            if (player == null || player.hasDisconnected()) {
+                iterator.remove();
+                continue;
+            }
+            if (player.connection == null || !player.connection.getConnection().isConnected()
+                    || !NetworkRegistry.hasChannel(player.connection, Sync.TYPE.id())) {
+                if (nowTick >= entry.getValue()) {
+                    iterator.remove();
+                }
+                continue;
+            }
             var deadlines = storage(player).getCompoundOrEmpty(COOLDOWNS);
             var entries = new ArrayList<Entry>();
             for (String itemId : deadlines.keySet()) {
@@ -116,7 +163,7 @@ public final class CurioFatalCooldown {
                 if (remaining > 0) entries.add(new Entry(itemId, remaining));
             }
             PacketDistributor.sendToPlayer(player, new Sync(List.copyOf(entries)));
-            PENDING.remove(player.getUUID());
+            iterator.remove();
         }
     }
 }

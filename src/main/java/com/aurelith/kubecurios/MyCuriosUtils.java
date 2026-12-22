@@ -23,53 +23,57 @@ public final class MyCuriosUtils {
     private MyCuriosUtils() {}
 
     /** Checks active functional slots only, not cosmetics. */
-    public static boolean isEquipped(LivingEntity entity, CurioSlot slot) {
-        return CurioEquipment.hasActive(entity, slot.id());
+    public static boolean isEquipped(@Nullable LivingEntity entity, @Nullable CurioSlot slot) {
+        return entity != null && slot != null && CurioEquipment.hasActive(entity, slot.id());
     }
 
-    public static List<CurioEquipment.EquippedSlot> findEquipped(LivingEntity entity, String itemId) {
-        return CurioEquipment.findEquipped(entity, itemId);
+    public static List<CurioEquipment.EquippedSlot> findEquipped(@Nullable LivingEntity entity, @Nullable String itemId) {
+        return entity == null || itemId == null ? List.of() : CurioEquipment.findEquipped(entity, itemId);
     }
 
-    public static ItemStack getSlotItem(LivingEntity entity, CurioSlot slot, int index) {
-        return slot == null ? ItemStack.EMPTY : CurioEquipment.getSlotItem(entity, slot.id(), index);
+    public static ItemStack getSlotItem(@Nullable LivingEntity entity, @Nullable CurioSlot slot, int index) {
+        return entity == null || slot == null ? ItemStack.EMPTY : CurioEquipment.getSlotItem(entity, slot.id(), index);
     }
 
-    public static boolean clearSlot(LivingEntity entity, CurioSlot slot, int index) {
-        return slot != null && CurioEquipment.clearSlot(entity, slot.id(), index);
+    public static boolean clearSlot(@Nullable LivingEntity entity, @Nullable CurioSlot slot, int index) {
+        return entity != null && slot != null && CurioEquipment.clearSlot(entity, slot.id(), index);
     }
 
-    public static boolean replaceSlot(LivingEntity entity, CurioSlot slot, int index, @Nullable Object replacement) {
+    public static boolean replaceSlot(@Nullable LivingEntity entity, @Nullable CurioSlot slot, int index,
+                                      @Nullable Object replacement) {
+        if (entity == null || slot == null) {
+            return false;
+        }
         var stack = CurioEquipment.resolveReplacement(replacement);
-        return slot != null && stack != null && CurioEquipment.replaceSlot(entity, slot.id(), index, stack);
+        return stack != null && CurioEquipment.replaceSlot(entity, slot.id(), index, stack);
     }
 
     /** Stored game-time deadline using the overworld clock, or 0 when no cooldown has been recorded. */
-    public static long activeSkillCooldownDeadline(ServerPlayer player, String itemId) {
+    public static long activeSkillCooldownDeadline(@Nullable ServerPlayer player, @Nullable String itemId) {
         return CurioActiveSkill.cooldownDeadline(player, itemId);
     }
 
-    public static boolean setActiveSkillCooldownPercent(ServerPlayer player, String itemId, double percent) {
+    public static boolean setActiveSkillCooldownPercent(@Nullable ServerPlayer player, @Nullable String itemId, double percent) {
         return CurioActiveSkill.setCooldownPercent(player, itemId, percent, true);
     }
 
-    public static boolean setActiveSkillCooldownSeconds(ServerPlayer player, String itemId, double seconds) {
+    public static boolean setActiveSkillCooldownSeconds(@Nullable ServerPlayer player, @Nullable String itemId, double seconds) {
         return CurioActiveSkill.setCooldownSeconds(player, itemId, seconds, true);
     }
 
-    public static boolean resetActiveSkillCooldown(ServerPlayer player, String itemId) {
+    public static boolean resetActiveSkillCooldown(@Nullable ServerPlayer player, @Nullable String itemId) {
         return CurioActiveSkill.resetCooldown(player, itemId);
     }
 
-    public static int fatalDamageCooldownRemaining(LivingEntity entity, String itemId) {
+    public static int fatalDamageCooldownRemaining(@Nullable LivingEntity entity, @Nullable String itemId) {
         return CurioFatalCooldown.remaining(entity, itemId);
     }
 
-    public static boolean setFatalDamageCooldown(LivingEntity entity, String itemId, int ticks) {
+    public static boolean setFatalDamageCooldown(@Nullable LivingEntity entity, @Nullable String itemId, int ticks) {
         return CurioFatalCooldown.set(entity, itemId, ticks);
     }
 
-    public static boolean resetFatalDamageCooldown(LivingEntity entity, String itemId) {
+    public static boolean resetFatalDamageCooldown(@Nullable LivingEntity entity, @Nullable String itemId) {
         return CurioFatalCooldown.set(entity, itemId, 0);
     }
 
@@ -120,8 +124,8 @@ public final class MyCuriosUtils {
     }
 
     /** Returns null for an empty stack or an unregistered item. */
-    public static @Nullable String itemId(ItemStack stack) {
-        if (stack.isEmpty()) {
+    public static @Nullable String itemId(@Nullable ItemStack stack) {
+        if (stack == null || stack.isEmpty()) {
             return null;
         }
         Identifier id = BuiltInRegistries.ITEM.getKey(stack.getItem());

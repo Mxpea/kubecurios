@@ -164,7 +164,10 @@ public final class CurioEquipment {
         return count[0];
     }
 
-    private static boolean anyActive(LivingEntity entity, @Nullable String slotFilter, Predicate<Slot> test) {
+    private static boolean anyActive(@Nullable LivingEntity entity, @Nullable String slotFilter, Predicate<Slot> test) {
+        if (entity == null) {
+            return false;
+        }
         var inventory = entity.getCapability(CuriosCapability.INVENTORY);
         if (inventory == null) {
             return false;
@@ -185,8 +188,8 @@ public final class CurioEquipment {
         return false;
     }
 
-    public static @Nullable Slot findActiveStack(LivingEntity entity, ItemStack stack) {
-        if (stack == null || stack.isEmpty()) {
+    public static @Nullable Slot findActiveStack(@Nullable LivingEntity entity, @Nullable ItemStack stack) {
+        if (entity == null || stack == null || stack.isEmpty()) {
             return null;
         }
         var inventory = entity.getCapability(CuriosCapability.INVENTORY);
@@ -207,8 +210,8 @@ public final class CurioEquipment {
         return null;
     }
 
-    public static @Nullable Slot getActiveSlot(LivingEntity entity, String slotId, int index) {
-        if (slotId == null || index < 0) {
+    public static @Nullable Slot getActiveSlot(@Nullable LivingEntity entity, @Nullable String slotId, int index) {
+        if (entity == null || slotId == null || index < 0) {
             return null;
         }
         var inventory = entity.getCapability(CuriosCapability.INVENTORY);
@@ -224,8 +227,8 @@ public final class CurioEquipment {
         return stack.isEmpty() ? null : new Slot(slotId, index, stack);
     }
 
-    public static List<EquippedSlot> findEquipped(LivingEntity entity, String itemId) {
-        if (itemId == null) {
+    public static List<EquippedSlot> findEquipped(@Nullable LivingEntity entity, @Nullable String itemId) {
+        if (entity == null || itemId == null) {
             return List.of();
         }
         var parsed = Identifier.tryParse(itemId);
@@ -284,8 +287,9 @@ public final class CurioEquipment {
         return null;
     }
 
-    public static boolean clearSlot(LivingEntity entity, String slotId, int index) {
-        if (!(entity.level() instanceof ServerLevel level) || !level.getServer().isSameThread() || entity.isRemoved()) {
+    public static boolean clearSlot(@Nullable LivingEntity entity, @Nullable String slotId, int index) {
+        if (entity == null || slotId == null || index < 0
+                || !(entity.level() instanceof ServerLevel level) || !level.getServer().isSameThread() || entity.isRemoved()) {
             return false;
         }
         var slot = getActiveSlot(entity, slotId, index);
@@ -302,8 +306,9 @@ public final class CurioEquipment {
         return true;
     }
 
-    public static boolean replaceSlot(LivingEntity entity, String slotId, int index, ItemStack replacement) {
-        if (replacement == null || replacement.isEmpty() || slotId == null || index < 0
+    public static boolean replaceSlot(@Nullable LivingEntity entity, @Nullable String slotId, int index,
+                                      @Nullable ItemStack replacement) {
+        if (entity == null || replacement == null || replacement.isEmpty() || slotId == null || index < 0
                 || !(entity.level() instanceof ServerLevel level) || !level.getServer().isSameThread()
                 || entity.isRemoved()) {
             return false;

@@ -37,12 +37,16 @@ public final class CurioTooltipContext {
                 state.cooldownTicks(), state.cooldownDuration(), state.slot(), state.slotIndex());
     }
 
-    public void line(Component text) {
-        lines.add(text);
+    public void line(@Nullable Component text) {
+        if (text != null) {
+            lines.add(text);
+        }
     }
 
-    public void line(String text) {
-        line(Component.literal(text));
+    public void line(@Nullable String text) {
+        if (text != null) {
+            line(Component.literal(text));
+        }
     }
 
     public void blank() {
@@ -81,8 +85,8 @@ public final class CurioTooltipContext {
                 .append(Component.literal(" " + Math.round(progress * 100) + "%").withStyle(ChatFormatting.GRAY)));
     }
 
-    private static MutableComponent label(String label) {
-        return Component.empty().append(Component.literal(label + ": ").withStyle(ChatFormatting.GRAY));
+    private static MutableComponent label(@Nullable String label) {
+        return Component.empty().append(Component.literal((label == null ? "" : label) + ": ").withStyle(ChatFormatting.GRAY));
     }
 
     public List<Component> lines() { return lines; }

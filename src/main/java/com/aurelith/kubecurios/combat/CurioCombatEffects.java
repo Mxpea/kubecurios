@@ -66,9 +66,10 @@ public record CurioCombatEffects(@Nullable HurtTrigger hurtTrigger,
     }
 
     public static void runCommand(LivingEntity executor, String command) {
-        if (executor.level() instanceof ServerLevel level) {
+        if (executor != null && executor.level() instanceof ServerLevel level) {
             var source = executor.createCommandSourceStackForNameResolution(level)
-                    .withPermission(LevelBasedPermissionSet.GAMEMASTER);
+                    .withPermission(LevelBasedPermissionSet.GAMEMASTER)
+                    .withSuppressedOutput();
             level.getServer().getCommands().performPrefixedCommand(source, command);
         }
     }
@@ -147,7 +148,9 @@ public record CurioCombatEffects(@Nullable HurtTrigger hurtTrigger,
                 CurioScriptRuntime.notifyDamage(CurioScripts.Hook.HURT, wearer, damage, CurioEquipment.snapshot(wearer));
             }
         }
-        CurioScriptRuntime.notifyDamage(CurioScripts.Hook.HIT, attacker, damage, CurioEquipment.snapshot(attacker));
+        if (attacker.isAlive()) {
+            CurioScriptRuntime.notifyDamage(CurioScripts.Hook.HIT, attacker, damage, CurioEquipment.snapshot(attacker));
+        }
     }
 
     public List<Component> tooltips() {
@@ -171,7 +174,11 @@ public record CurioCombatEffects(@Nullable HurtTrigger hurtTrigger,
                 .withStyle(penalty ? ChatFormatting.RED : ChatFormatting.BLUE);
     }
 
+    public static String formatNumber(double value) {
+        return BigDecimal.valueOf(value).stripTrailingZeros().toPlainString();
+    }
+
     public static String formatPercent(double percent) {
-        return BigDecimal.valueOf(Math.abs(percent)).stripTrailingZeros().toPlainString() + "%";
+        return formatNumber(Math.abs(percent)) + "%";
     }
 }

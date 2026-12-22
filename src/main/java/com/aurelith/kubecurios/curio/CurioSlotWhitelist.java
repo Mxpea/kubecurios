@@ -2,6 +2,8 @@ package com.aurelith.kubecurios.curio;
 
 import com.aurelith.kubecurios.KubeCurios;
 import com.aurelith.kubecurios.MyCuriosUtils;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
@@ -33,15 +35,33 @@ public final class CurioSlotWhitelist {
     }
 
     private static boolean test(SlotContext context, ItemStack stack) {
-        Set<String> allowed = ITEMS_BY_SLOT.get(context.identifier());
-        if (allowed == null) {
+        String itemId = MyCuriosUtils.itemId(stack);
+        if (itemId == null) {
             return false;
         }
-        String itemId = MyCuriosUtils.itemId(stack);
-        return itemId != null && allowed.contains(itemId);
+        String slotId = context.identifier();
+        Set<String> allowed = ITEMS_BY_SLOT.get(slotId);
+        if (allowed != null && allowed.contains(itemId)) {
+            return true;
+        }
+        Set<String> universal = ITEMS_BY_SLOT.get(CurioSlot.CURIO);
+        if (universal != null && universal.contains(itemId)) {
+            return true;
+        }
+        if (CurioSlot.CURIO.equals(slotId)) {
+            for (Set<String> items : ITEMS_BY_SLOT.values()) {
+                if (items.contains(itemId)) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
-    public static void validate() {
+    public record Diagnostic(boolean warning, String message) {}
+
+    public static List<Diagnostic> collectDiagnostics() {
+        var diagnostics = new ArrayList<Diagnostic>();
         var slots = CuriosSlotTypes.getSlotTypes(false);
         var playerSlots = CuriosSlotTypes.getDefaultPlayerSlotTypes(false);
         for (var entry : new TreeMap<>(ITEMS_BY_SLOT).entrySet()) {
@@ -49,28 +69,57 @@ public final class CurioSlotWhitelist {
             var items = new TreeSet<>(entry.getValue());
             for (String itemId : items) {
                 if (!BuiltInRegistries.ITEM.containsKey(Identifier.parse(itemId))) {
-                    KubeCurios.LOGGER.warn("Curios whitelist item '{}' is not registered for slot '{}'", itemId, slotId);
+                    diagnostics.add(new Diagnostic(true,
+                            "Curios whitelist item '" + itemId + "' is not registered for slot '" + slotId + "'"));
                 }
             }
 
             var slot = slots.get(slotId);
+            if (CurioSlot.CURIO.equals(slotId)) {
+                boolean anyWhitelistSlot = slots.values().stream()
+                        .anyMatch(type -> type.getValidators().contains(VALIDATOR));
+                boolean assigned = playerSlots.containsKey(slotId)
+                        || BuiltInRegistries.ENTITY_TYPE.stream()
+                                .anyMatch(type -> CuriosSlotTypes.getDefaultEntitySlotTypes(type, false).containsKey(slotId));
+                if (!anyWhitelistSlot && !assigned) {
+                    diagnostics.add(new Diagnostic(true,
+                            "Curios slot '" + slotId + "' is not assigned to any entity (items: " + items + ")"));
+                }
+                continue;
+            }
             if (slot == null) {
-                KubeCurios.LOGGER.warn("Curios slot '{}' is not defined (items: {})", slotId, items);
+                diagnostics.add(new Diagnostic(true,
+                        "Curios slot '" + slotId + "' is not defined (items: " + items + ")"));
                 continue;
             }
             if (!slot.getValidators().contains(VALIDATOR)) {
-                KubeCurios.LOGGER.warn("Curios slot '{}' does not reference validator '{}' (items: {})", slotId, VALIDATOR, items);
+                diagnostics.add(new Diagnostic(true,
+                        "Curios slot '" + slotId + "' does not reference validator '" + VALIDATOR + "' (items: " + items + ")"));
             }
             if (!playerSlots.containsKey(slotId)) {
                 boolean assigned = BuiltInRegistries.ENTITY_TYPE.stream()
                         .anyMatch(type -> CuriosSlotTypes.getDefaultEntitySlotTypes(type, false).containsKey(slotId));
                 if (assigned) {
-                    KubeCurios.LOGGER.info("Curios slot '{}' is assigned to other entities only (items: {})", slotId, items);
+                    diagnostics.add(new Diagnostic(false,
+                            "Curios slot '" + slotId + "' is assigned to other entities only (items: " + items + ")"));
                 } else {
-                    KubeCurios.LOGGER.warn("Curios slot '{}' is not assigned to any entity (items: {})", slotId, items);
+                    diagnostics.add(new Diagnostic(true,
+                            "Curios slot '" + slotId + "' is not assigned to any entity (items: " + items + ")"));
                 }
             } else if (slot.getSize() == 0) {
-                KubeCurios.LOGGER.info("Curios slot '{}' starts with zero slots for players (items: {})", slotId, items);
+                diagnostics.add(new Diagnostic(false,
+                        "Curios slot '" + slotId + "' starts with zero slots for players (items: " + items + ")"));
+            }
+        }
+        return List.copyOf(diagnostics);
+    }
+
+    public static void validate() {
+        for (var diagnostic : collectDiagnostics()) {
+            if (diagnostic.warning()) {
+                KubeCurios.LOGGER.warn(diagnostic.message());
+            } else {
+                KubeCurios.LOGGER.info(diagnostic.message());
             }
         }
     }

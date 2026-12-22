@@ -54,8 +54,50 @@ public record CurioActiveSkill(@Nullable String command, int cooldownTicks) {
         return persisted;
     }
 
-    public static long cooldownDeadline(ServerPlayer player, String itemId) {
-        return storage(player).getCompoundOrEmpty(COOLDOWNS).getLongOr(itemId, 0);
+    public static long cooldownDeadline(@Nullable ServerPlayer player, @Nullable String itemId) {
+        if (player == null || itemId == null) {
+            return 0;
+        }
+        var id = Identifier.tryParse(itemId);
+        return id == null ? 0 : storage(player).getCompoundOrEmpty(COOLDOWNS).getLongOr(id.toString(), 0);
+    }
+
+    public static int remainingTicks(@Nullable ServerPlayer player, @Nullable String itemId) {
+        if (player == null || itemId == null) {
+            return 0;
+        }
+        var id = Identifier.tryParse(itemId);
+        if (id == null) {
+            return 0;
+        }
+        long now = player.level().getServer().overworld().getGameTime();
+        return remainingTicks(cooldownDeadline(player, id.toString()), now);
+    }
+
+    public static int resetAllCooldowns(ServerPlayer player) {
+        if (player == null || !player.level().getServer().isSameThread()) {
+            return 0;
+        }
+        var persisted = storage(player);
+        var deadlines = persisted.getCompoundOrEmpty(COOLDOWNS);
+        var durations = persisted.getCompoundOrEmpty(DURATIONS);
+        if (deadlines.isEmpty() && durations.isEmpty()) {
+            return 0;
+        }
+        long now = player.level().getServer().overworld().getGameTime();
+        int cleared = 0;
+        for (String itemId : deadlines.keySet()) {
+            if (remainingTicks(deadlines.getLongOr(itemId, 0), now) > 0) {
+                cleared++;
+            }
+        }
+        persisted.remove(COOLDOWNS);
+        persisted.remove(DURATIONS);
+        player.getPersistentData().put(Player.PERSISTED_NBT_TAG, persisted);
+        if (cleared > 0) {
+            syncCooldowns(player);
+        }
+        return cleared;
     }
 
     static void startCooldown(ServerPlayer player, String itemId, long now, int ticks) {
@@ -78,15 +120,18 @@ public record CurioActiveSkill(@Nullable String command, int cooldownTicks) {
         player.getPersistentData().put(Player.PERSISTED_NBT_TAG, persisted);
     }
 
-    public static boolean resetCooldown(ServerPlayer player, String itemId) {
+    public static boolean resetCooldown(@Nullable ServerPlayer player, @Nullable String itemId) {
         return resetCooldown(player, itemId, true);
     }
 
-    static boolean resetCooldown(ServerPlayer player, String itemId, boolean sync) {
+    static boolean resetCooldown(@Nullable ServerPlayer player, @Nullable String itemId, boolean sync) {
         return setRemaining(player, itemId, duration -> 0, sync);
     }
 
-    public static boolean setCooldownPercent(ServerPlayer player, String itemId, double percent, boolean sync) {
+    public static boolean setCooldownPercent(@Nullable ServerPlayer player, @Nullable String itemId, double percent, boolean sync) {
+        if (player == null || itemId == null) {
+            return false;
+        }
         if (!Double.isFinite(percent) || percent < 0 || percent > 100) {
             throw new IllegalArgumentException("Active skill cooldown percentage must be between 0 and 100");
         }
@@ -94,7 +139,10 @@ public record CurioActiveSkill(@Nullable String command, int cooldownTicks) {
                 duration -> percent == 0 ? 0 : Math.max(1, (int) Math.round(duration * percent / 100)), sync);
     }
 
-    public static boolean setCooldownSeconds(ServerPlayer player, String itemId, double seconds, boolean sync) {
+    public static boolean setCooldownSeconds(@Nullable ServerPlayer player, @Nullable String itemId, double seconds, boolean sync) {
+        if (player == null || itemId == null) {
+            return false;
+        }
         double ticks = seconds * TICKS_PER_SECOND;
         if (!Double.isFinite(ticks) || ticks < 0 || ticks > Integer.MAX_VALUE) {
             throw new IllegalArgumentException("Active skill cooldown seconds must convert to 0–2147483647 ticks");
@@ -102,9 +150,10 @@ public record CurioActiveSkill(@Nullable String command, int cooldownTicks) {
         return setRemaining(player, itemId, duration -> (int) Math.ceil(ticks), sync);
     }
 
-    private static boolean setRemaining(ServerPlayer player, String itemId, IntUnaryOperator requested, boolean sync) {
+    private static boolean setRemaining(@Nullable ServerPlayer player, @Nullable String itemId, IntUnaryOperator requested, boolean sync) {
+        if (player == null || itemId == null) return false;
         var server = player.level().getServer();
-        if (!server.isSameThread() || itemId == null) return false;
+        if (!server.isSameThread()) return false;
         var id = Identifier.tryParse(itemId);
         if (id == null || !(BuiltInRegistries.ITEM.getValue(id) instanceof CurioBuilder.ScriptedCurioItem item)) return false;
         var skill = item.activeSkill();
@@ -233,12 +282,16 @@ public record CurioActiveSkill(@Nullable String command, int cooldownTicks) {
         PacketDistributor.sendToPlayer(player, new CooldownSync(cooldowns));
     }
 
-    public static void activate(ServerPlayer player) {
-        activate(player, null);
+    public static void activate(@Nullable ServerPlayer player) {
+        if (player != null) {
+            activate(player, null);
+        }
     }
 
-    public static void activateSelected(ServerPlayer player, Identifier item) {
-        activate(player, item.toString());
+    public static void activateSelected(@Nullable ServerPlayer player, @Nullable Identifier item) {
+        if (player != null && item != null) {
+            activate(player, item.toString());
+        }
     }
 
     private static void activate(ServerPlayer player, @Nullable String selected) {
