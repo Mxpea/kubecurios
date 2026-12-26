@@ -109,4 +109,4 @@ StartupEvents.registry('item', event => {
 - 联机时，观察者客户端也需要相同的 KubeCurios、启动脚本和相应资源。Builder 声明改动需要重启；只改装备资源 JSON 或贴图时，重载客户端资源即可。
 - 没显示时，先按 `F5` 切第三人称，检查功能格的显示开关、对应外观格和原版盔甲。盔甲式外观再检查装备资源与贴图路径；挂件式外观可先增大缩放并把 `z` 调得更负，排除模型被身体遮住。
 
-实际样例见[饰品试玩](../../examples/curio-playtest/README.md#佩戴外观)。挂件注册方式参考 [Prunoideae/KubeJS-Curios](https://github.com/Prunoideae/KubeJS-Curios)，渲染实现使用 26.1.2 的 `SubmitNodeCollector`，不沿用旧版渲染回调签名。
+实际样例见[饰品试玩](../../examples/curio-playtest/README.md#佩戴外观)与[VFX 试玩样例](../../examples/vfx-playtest/README.md)。挂件注册方式参考 [Prunoideae/KubeJS-Curios](https://github.com/Prunoideae/KubeJS-Curios)，渲染实现使用 26.1.2 的 `SubmitNodeCollector`，不沿用旧版渲染回调签名。

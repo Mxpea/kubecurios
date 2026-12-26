@@ -112,6 +112,8 @@ StartupEvents.registry('item', event => {
 - 所有纯 VFX 渲染器在 `IrisCompat.isRenderingShadowPass()` 为 `true` 时直接跳过，避免在地面投下黑影。
 - 开启光影包时自动应用衰减系数防止 Bloom 爆白（1.5.0 起外晕缩放 `0.34F`、自发光核缩放 `0.50F`）。
 
+可运行的完整对照样例（含 `.curioVfx(...)` 头部光环、`ctx.vfx()` 主动技能组合、静态 `.glb` 与透明 PNG 符文）见 [VFX 试玩样例](../../examples/vfx-playtest/README.md)。
+
 ## 属性 ID 和运算方式
 
 属性须存在于 Minecraft 的内置属性注册表。可填写 `minecraft:max_health`、`minecraft:armor`、`minecraft:attack_damage`、`minecraft:attack_speed` 或 `minecraft:movement_speed` 等 ID，也可填写模组注册的属性 ID。**实体需要拥有该属性实例**才会生效。`amount` 必须是有限数值，`operation` 使用下表中的小写字符串。
