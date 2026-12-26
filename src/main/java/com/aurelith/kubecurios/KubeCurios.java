@@ -12,6 +12,7 @@ import com.aurelith.kubecurios.script.CurioScriptRuntime;
 import com.aurelith.kubecurios.visual.CurioBeam;
 import com.aurelith.kubecurios.visual.CurioGlow;
 import com.aurelith.kubecurios.visual.CurioHudConfig;
+import com.aurelith.kubecurios.visual.vfx.VfxPayloads;
 import com.mojang.logging.LogUtils;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.fml.ModContainer;
@@ -33,6 +34,7 @@ public class KubeCurios {
         CurioActiveSkill.register(modBus, gameBus);
         CurioGlow.register(modBus, gameBus);
         modBus.addListener(CurioBeam::registerPayload);
+        modBus.addListener(VfxPayloads::registerPayloads);
         gameBus.addListener(this::validateSlots);
         CurioCombatEffects.register(gameBus);
         CurioScriptRuntime.register(gameBus);

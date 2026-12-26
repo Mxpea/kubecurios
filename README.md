@@ -73,6 +73,8 @@ StartupEvents.registry('item', event => {
 
 `.armorAppearance('head', 'minecraft:gold')` 用原版盔甲层显示金头盔，不占用原版头盔格。`.itemAppearance('body', 0, 5, -3.5, 0.4)` 则用 Curios 原生渲染接口把物品模型挂在躯干上。使用说明与自定义资源示例见[饰品佩戴外观](docs/wiki/Wearable-Appearance.md)。
 
+1.5.0 起新增统一数学驱动、兼容 Iris 光影的高级 VFX 系统（`CuriosVfx`、`ctx.vfx()`、`.curioVfx(...)`），支持参数化几何、相位滞后星轨拖尾、历史轨迹丝带、PNG 贴图、静态 `.glb` 3D 模型、穿墙方块/区域线框及贴地地形雷达扫描。详见[统一数学驱动高级 VFX](docs/wiki/Scripting-API.md#统一数学驱动高级-vfx150-起)。
+
 ## 允许已有物品进入槽位
 
 在 `kubejs/startup_scripts` 中写入一条声明。第一参数是槽位 ID，第二参数是已注册物品的完整 ID。

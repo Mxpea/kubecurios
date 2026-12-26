@@ -5,6 +5,7 @@ import com.aurelith.kubecurios.combat.CurioFatalCooldown;
 import com.aurelith.kubecurios.curio.CurioEquipment;
 import com.aurelith.kubecurios.visual.CurioBeam;
 import com.aurelith.kubecurios.visual.CurioGlow;
+import com.aurelith.kubecurios.visual.vfx.CurioVfx;
 import dev.latvian.mods.rhino.BaseFunction;
 import dev.latvian.mods.rhino.Context;
 import dev.latvian.mods.rhino.CustomMember;
@@ -294,6 +295,14 @@ public class CurioScriptContext implements CustomJavaToJsWrapper {
                 .orElseThrow(() -> new IllegalArgumentException(
                         "Unknown enchantment ID '" + enchantmentId + "' for curio " + itemId));
         return EnchantmentHelper.getTagEnchantmentLevel(enchantment, source.stack());
+    }
+
+    public boolean isActive() {
+        return active;
+    }
+
+    public CurioVfx.ScriptHandle vfx() {
+        return new CurioVfx.ScriptHandle(this);
     }
 
     void expire() {

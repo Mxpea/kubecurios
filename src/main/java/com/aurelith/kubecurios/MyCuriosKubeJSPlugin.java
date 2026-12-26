@@ -4,6 +4,7 @@ import com.aurelith.kubecurios.curio.CurioBuilder;
 import com.aurelith.kubecurios.curio.CurioSlotTypeWrapper;
 import com.aurelith.kubecurios.curio.CurioSlotWhitelist;
 import com.aurelith.kubecurios.script.CurioScripts;
+import com.aurelith.kubecurios.visual.vfx.CurioVfx;
 import dev.latvian.mods.kubejs.plugin.KubeJSPlugin;
 import dev.latvian.mods.kubejs.registry.BuilderTypeRegistry;
 import dev.latvian.mods.kubejs.script.BindingRegistry;
@@ -47,6 +48,7 @@ public final class MyCuriosKubeJSPlugin implements KubeJSPlugin {
     @Override
     public void registerBindings(BindingRegistry bindings) {
         bindings.add("CuriosUtils", MyCuriosUtils.class);
+        bindings.add("CuriosVfx", CurioVfx.class);
         if (bindings.type().isStartup()) {
             bindings.add("CuriosWhitelist", CurioSlotWhitelist.class);
             CurioScripts.bind(bindings);

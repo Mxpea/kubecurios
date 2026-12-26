@@ -12,6 +12,7 @@ import com.aurelith.kubecurios.visual.CurioArmorAppearance;
 import com.aurelith.kubecurios.visual.CurioItemAppearance;
 import com.aurelith.kubecurios.visual.CurioSlotContext;
 import com.aurelith.kubecurios.visual.CurioTooltipContext;
+import com.aurelith.kubecurios.visual.vfx.CurioVfxAttachment;
 import dev.latvian.mods.kubejs.item.ItemBuilder;
 import java.util.ArrayList;
 import java.util.EnumMap;
@@ -57,6 +58,7 @@ public final class CurioBuilder extends ItemBuilder {
     private final Map<EquipmentSlot, CurioArmorAppearance> armorAppearances = new EnumMap<>(EquipmentSlot.class);
     private @Nullable CurioItemAppearance itemAppearance;
     private final List<CurioItemAppearance> modelAppearances = new ArrayList<>();
+    private final List<CurioVfxAttachment> curioVfxAttachments = new ArrayList<>();
     private Consumer<EquipContext> equipCallback;
     private Consumer<EquipContext> unequipCallback;
     private @Nullable CurioCombatEffects.HurtTrigger hurtTrigger;
@@ -159,6 +161,25 @@ public final class CurioBuilder extends ItemBuilder {
 
     public CurioBuilder itemAppearance(String anchor, String modelId, double x, double y, double z, double scale) {
         modelAppearances.add(CurioItemAppearance.parse(anchor, x, y, z, scale, Identifier.parse(modelId)));
+        return this;
+    }
+
+    public CurioBuilder curioVfx(Consumer<CurioVfxAttachment.Builder> config) {
+        Objects.requireNonNull(config, "Curio VFX configurator");
+        var builder = new CurioVfxAttachment.Builder();
+        config.accept(builder);
+        var built = builder.build();
+        if (curioVfxAttachments.size() + built.size() > CurioVfxAttachment.MAX_ATTACHMENTS) {
+            throw new IllegalArgumentException("Curio " + id + " exceeds max VFX attachments "
+                    + CurioVfxAttachment.MAX_ATTACHMENTS);
+        }
+        int layers = curioVfxAttachments.stream().mapToInt(a -> a.layers().size()).sum()
+                + built.stream().mapToInt(a -> a.layers().size()).sum();
+        if (layers > CurioVfxAttachment.MAX_TOTAL_LAYERS) {
+            throw new IllegalArgumentException("Curio " + id + " exceeds max VFX layers "
+                    + CurioVfxAttachment.MAX_TOTAL_LAYERS);
+        }
+        curioVfxAttachments.addAll(built);
         return this;
     }
 
@@ -451,7 +472,7 @@ public final class CurioBuilder extends ItemBuilder {
         }
         Item item = new ScriptedCurioItem(properties, equipCallback, unequipCallback, combatEffects, List.copyOf(tooltips),
                 activeSkillTooltipIndex, hideAttributes, Set.copyOf(slots), scriptId, Map.copyOf(armorAppearances),
-                itemAppearances(), hostileDetectionRangePercent, activeCommand, activeCooldownTicks,
+                itemAppearances(), List.copyOf(curioVfxAttachments), hostileDetectionRangePercent, activeCommand, activeCooldownTicks,
                 new CurioAggro.Rules(provokeRadius, Set.copyOf(ignoredHostileMobs)),
                 List.copyOf(heldTooltips), List.copyOf(dynamicTooltips),
                 slotGlow == null && slotBadge == null && slotBar == null ? null : new SlotVisual(slotGlow, slotBadge, slotBar),
@@ -487,6 +508,7 @@ public final class CurioBuilder extends ItemBuilder {
         private final @Nullable Identifier scriptId;
         private final Map<EquipmentSlot, CurioArmorAppearance> armorAppearances;
         private final List<CurioItemAppearance> itemAppearances;
+        private final List<CurioVfxAttachment> curioVfxAttachments;
         private final double hostileDetectionRangePercent;
         private final @Nullable String activeCommand;
         private final CurioActiveSkill activeSkillSpec;
@@ -506,7 +528,8 @@ public final class CurioBuilder extends ItemBuilder {
                                   List<Component> combatTooltips, int activeSkillTooltipIndex, boolean hideAttributes,
                                   Set<String> slots, @Nullable Identifier scriptId,
                                   Map<EquipmentSlot, CurioArmorAppearance> armorAppearances,
-                                  List<CurioItemAppearance> itemAppearances, double hostileDetectionRangePercent,
+                                  List<CurioItemAppearance> itemAppearances, List<CurioVfxAttachment> curioVfxAttachments,
+                                  double hostileDetectionRangePercent,
                                   @Nullable String activeCommand, int activeCooldownTicks, CurioAggro.Rules aggroRules,
                                   List<HeldTooltip> heldTooltips, List<Consumer<CurioTooltipContext>> dynamicTooltips,
                                   @Nullable SlotVisual slotVisual, boolean hudDisplay,
@@ -523,6 +546,7 @@ public final class CurioBuilder extends ItemBuilder {
             this.scriptId = scriptId;
             this.armorAppearances = armorAppearances;
             this.itemAppearances = itemAppearances;
+            this.curioVfxAttachments = curioVfxAttachments;
             this.hostileDetectionRangePercent = hostileDetectionRangePercent;
             this.activeCommand = activeCommand;
             this.activeSkillSpec = new CurioActiveSkill(activeCommand, activeCooldownTicks);
@@ -648,6 +672,10 @@ public final class CurioBuilder extends ItemBuilder {
 
         public List<CurioItemAppearance> itemAppearances() {
             return itemAppearances;
+        }
+
+        public List<CurioVfxAttachment> curioVfxAttachments() {
+            return curioVfxAttachments;
         }
 
         private boolean tracksWearTime() {

@@ -54,8 +54,63 @@ StartupEvents.registry('item', event => {
 | `.armorAppearance(part, equipmentAssetId)` | 用原版盔甲层显示饰品外观。部位可选 `head`、`chest`、`legs`、`feet`。 |
 | `.itemAppearance(anchor, x, y, z, scale)` | 让 Curios 渲染层将物品模型挂在佩戴者的人形骨骼上。 |
 | `.itemAppearance(anchor, modelId, x, y, z, scale)` | 追加一个独立模型挂件。可重复调用，每个挂件各自跟随指定骨骼；`modelId` 指向 `assets/<namespace>/items/` 下的客户端物品定义。 |
+| `.curioVfx(callback)` | （1.5.0 起）为饰品声明佩戴期间的数学驱动 VFX、星轨拖尾、PNG 符文或静态 `.glb` 模型，直接绑定人形骨骼并由客户端从 Curios 同步槽位读取（零额外发包）。 |
 
 外观和装备属性互相独立。原版材质、自定义贴图、挂点和显示规则见[饰品佩戴外观](Wearable-Appearance.md)。
+
+## 统一数学驱动高级 VFX（1.5.0 起）
+
+1.5.0 起提供纯 Java、零新增 Mixin、零自定义 GLSL/FBO 且兼容 Iris 光影的统一 VFX 系统，支持世界空间特效、佩戴骨骼特效、贴地地形雷达与穿墙线框。
+
+### 入口与封装
+
+- **全局绑定 `CuriosVfx`**（服务端主线程调用）：
+  - `CuriosVfx.geometry(level, anchorOrPos, options)` — 组合多图层参数化几何。
+  - `CuriosVfx.box(level, boxOrBlockPos, options)` / `CuriosVfx.blocks(level, posList, options)` — 单个方块/自定义 `AABB` 或批量方块（上限 `256`）的 12 棱线框与可选半透明填充，支持 `throughWalls: true`。
+  - `CuriosVfx.terrainField(level, anchorOrPos, options)` — 统一体素暴露表面投影引擎（`mode: 'domain' | 'wave'`，`shape: 'circle' | 'sphere' | 'diamond' | 'box' | 'sector'`，可选 `radiusExpr`、`wallHeight`、`highlight`）。
+  - `CuriosVfx.update(level, id, uniformsMap[, lerpSeconds])` / `CuriosVfx.remove(level, id)` — 按 `id` 平滑更新或提前移除特效（`lerpSeconds` 默认 `0.25`，范围 `[0, 60]`）。
+  - 便捷预设：`CuriosVfx.magicCircle(...)`、`CuriosVfx.shockwave(...)`、`CuriosVfx.shieldDome(...)`、`CuriosVfx.radarScan(...)`。
+- **回调句柄 `ctx.vfx()`**（在饰品服务端回调中调用）：绑定当前 `ctx` 与佩戴者世界；省略锚点时默认锚定 `ctx.entity()`，传入 `viewerOnly: true` 且未指定 `viewer` 时自动绑定 `ctx.entity()`（若非玩家或跨维度则静默返回 `0`，**绝不回退为广播**）。
+- **声明式佩戴特效 `CurioBuilder.curioVfx(vfx => { ... })`**：支持 `vfx.geometry(opts)`、`vfx.magicCircle(opts)`、`vfx.trail(opts)`、`vfx.glb(opts)`，可通过 `bone` 绑定 `origin`、`head`、`body`、`left_arm`、`right_arm`、`left_leg`、`right_leg`；最多 `8` 组附件、合计最多 `16` 个图层，客户端零额外发包渲染。
+
+### 支持的 8 种图层类型
+
+所有图层均支持通用样式（`offset`、`rot`、`scaleExpr`/`scale`、`alphaExpr`/`alpha`、`widthExpr`/`width`、`color`、`coreColor`、`hueExpr`/`hue`、`colorMixExpr`/`colorMix`、`emissive`）。大多数数值属性同时接受短名与 `*Expr` 别名。
+
+| 图层 `type` | 关键参数与上限 |
+|---|---|
+| `ring` | `radiusExpr`/`radius`、`spinExpr`/`spin`、`arcStart`、`arcEnd`、`samples`（`3–128`） |
+| `polygon` / `star` | `points`（`3–24`）、`step`（`1..points-1`）、`radiusExpr`、`spinExpr` |
+| `curve` | 极坐标 `rExpr`/`r`（沿 `theta`）或三维参数式 `xExpr`/`yExpr`/`zExpr`（沿 `u`）、`closed`、`samples`（`2–256`） |
+| `dome` / `sphere` / `wall` | `radiusExpr`、`heightExpr`（用于 `wall`）、`rings`（`2–24`）、`segments`（`3–48`，`rings * segments <= 512`）、`fillAlpha`、`wireframe` |
+| `orbitTrail`（别名 `orbit_trail`） | 解析相位滞后星轨：`count`（`1–64`）、`exposure`（`0.05–10.0` 秒）、`samples`（`4–48`，`count * samples <= 1536`）；支持极坐标（`radiusExpr`、`angleExpr`、`tiltX/Y/ZExpr`）或笛卡尔（`xExpr`/`yExpr`/`zExpr`） |
+| `trail` | 实时运动历史丝带：`length`（`2–64`）、`minSpeed` |
+| `quad` | PNG 贴图图层：`texture`（资源 `Identifier`）、`billboard`（`none`/`full`/`y`）、`sizeExpr`/`size`、`spinExpr`/`spin`；与水平环共面时设 `rot: [-90, 0, 0]` |
+| `glb` | 静态 glTF 2.0（`.glb`）模型：`model`（资源 `Identifier`，硬上限 `10,000` 三角面，支持节点变换与内嵌 PNG）；动态旋转用 `rotExpr: [rx, ry, rz]` 或 `rotX/Y/ZExpr`（默认 `0`，不会重复叠加静态 `rot`） |
+
+### `VfxExpr` 数学表达式引擎
+
+- 零 GC 编译为扁平字节码，单条公式长度上限 `256` 字符、AST/指令上限 `128` 节点；非法语法在服务端直接报错拒绝，运行期 `NaN`/`Infinity` 自动归零。
+- 运算符：`+` `-` `*` `/` `%` `^`（右结合幂）、一元 `-`、括号。
+- 常量：`pi`、`tau`、`e`。
+- 函数：`sin`、`cos`、`tan`、`abs`、`sqrt`、`pow`、`min`、`max`、`clamp`、`lerp`、`smoothstep`、`fract`、`floor`、`ceil`、`mod`、`hash(a, b)`、`itemData("key", fallback)`、`uniform("key", fallback)`。
+- 变量：
+  - 帧级：`t`、`p`（`0–1` 生命周期）、`worldTime`、`count`、`hp`、`maxHp`、`hpRatio`、`speed`、`vy`、`sneaking`、`inAir`、`swing`、`dist`、`camDist`。
+  - 顶点/实例级：`u`、`theta`、`lag`、`i`。仅引用帧级变量的表达式会被编译期标记为 `perFrame`，每帧只求值一次。
+
+### 上限、广播与隔离
+
+- 世界活跃 VFX 上限 `256`、持续时长 `1–6000` tick（最长 5 分钟）、单特效最多 `16` 图层、`16` 个 Uniform；地形场半径 `(0, 48]`、单次高亮方块上限 `64`；批量方块线框上限 `256`。
+- 未指定 `viewer` 且未开启 `viewerOnly` 时，按距离（`range` 默认且上限 `96.0` 格）与 `ChunkTrackingView` 广播；指定 `viewer` 或 `viewerOnly: true` 时若观察者无效、为空或跨维度则直接返回 `0`，绝不回退广播。
+- 客户端在切换维度或登出时清空世界 VFX，在暂停或游戏刻冻结时暂停推进。
+
+### Iris 光影兼容与渲染顺序
+
+- 4 条自定义管线（`vfx_translucent`、`vfx_additive`、`vfx_through_wall`、`vfx_mesh_opaque`）均基于原版 `BEACON_BEAM_SNIPPET` 构造并映射到 Iris 的 `IrisProgram.BEACON_BEAM`（Iris `1.11.4+mc26.1.2` 对应 `ShaderKey.BEACON`）；无 Iris 时原生运行，若 Iris 拒绝注册则自动告警一次并回退原版 `RenderType`。
+- `VFX_ADDITIVE` 使用 `(SRC_ALPHA, ONE, ZERO, ONE)` 混合（而非忽视 Alpha 的 `(ONE, ONE)`），保证 `alphaExpr`、淡入淡出和拖尾渐隐正常生效。
+- 世界特效与世界内佩戴光环统一延后到 `RenderLevelStageEvent.AfterTranslucentBlocks`（水体/玻璃之后）按「不透明 → 半透明 → 叠加发光 → 穿墙」四桶排序提交，使用精确 `bufferSource.endBatch(rt)`（GUI 预览仍即时绘制）。
+- 所有纯 VFX 渲染器在 `IrisCompat.isRenderingShadowPass()` 为 `true` 时直接跳过，避免在地面投下黑影。
+- 开启光影包时自动应用衰减系数防止 Bloom 爆白（1.5.0 起外晕缩放 `0.34F`、自发光核缩放 `0.50F`）。
 
 ## 属性 ID 和运算方式
 

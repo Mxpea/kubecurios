@@ -87,11 +87,18 @@ CurioScripts.define('moonforge:ward_ring', {
 - 视觉演出在服务端效果回调里调用 `ctx.spawnBeam(start, end, rgb, radius, ticks[, options])`（`Vec3`）或 `ctx.spawnEntityBeam(from, to, rgb, radius, ticks[, options])`，非装备事件用 `CuriosUtils`。默认传播给附近追踪玩家，私有演出显式传 `{ viewer: serverPlayer }`。需要一端跟随时，用坐标版 `startEntity` 或 `endEntity`。一次触发只生成一次演出，不要每 tick 重发同一条持续光束。
 - 物品格上用 `.slotGlow(rgb[, mode])`（`solid`／`pulse`／`ready`）、`.slotBadge(ctx => value[, rgb])` 和 `.slotBar(ctx => ratio, rgb)`。优先用上下文的 `get*`、`slot()`、`slotIndex()`（1.4.0 起）、装备与主动冷却查询（同样地，`ctx.equipped()` 判断是否已佩戴此类饰品，`ctx.slot()` / `ctx.slotIndex()` 仅对当前处于激活功能格的物品实例返回槽位，背包同款副本为 `null` / `-1`，按槽位分支展示时应直接判断 `ctx.slot() != null`）；客户端绘制回调不负责修改状态。完整签名与试用脚本见[光束和物品格视觉效果](https://github.com/Mxpea/kubecurios/blob/master/docs/wiki/Scripting-API.md#光束和物品格视觉效果)。
 
+## 高级数学 VFX 与佩戴特效（1.5.0 起）
+
+- 统一入口：服务端用全局 `CuriosVfx`（`geometry` / `magicCircle` / `shockwave` / `shieldDome` / `box` / `blocks` / `terrainField` / `radarScan` / `update` / `remove`）或饰品回调句柄 `ctx.vfx()`（默认锚定佩戴者，`viewerOnly: true` 严格私有且绝不回退广播）；佩戴期零同步发包特效用 `CurioBuilder.curioVfx(vfx => ...)`（`geometry` / `magicCircle` / `trail` / `glb`，`bone` 支持 `origin` / `head` / `body` / `left_arm` / `right_arm` / `left_leg` / `right_leg`）。
+- 8 种图层：`ring`、`polygon`/`star`、`curve`、`dome`/`sphere`/`wall`、`orbitTrail`（相位滞后星轨）、`trail`（历史运动丝带）、`quad`（PNG 贴图，水平共面设 `rot: [-90, 0, 0]`）、`glb`（静态 `.glb`，硬上限 `10,000` 三角面；动态旋转用 `rotExpr: [rx, ry, rz]` 或 `rotX/Y/ZExpr`，默认 `0` 不重复叠加 `rot`）。
+- 数学公式 `VfxExpr`：零 GC 字节码，`<= 256` 字符 / `<= 128` 节点，支持 `sin/cos/tan/abs/sqrt/pow/min/max/clamp/lerp/smoothstep/fract/floor/ceil/mod/hash/itemData/uniform`、`pi/tau/e` 与帧级/顶点级变量；避免在连续拖尾的 `yExpr` 中直接用 `fract(...)` 以免产生竖直跳变线。
+- 硬上限与光影兼容：活跃世界 VFX `<= 256`、`duration <= 6000` tick、`layers <= 16`、`uniforms <= 16`、`blocks <= 256`、地形场半径 `<= 48`、广播范围 `<= 96` 格；管线注册至 Iris `BEACON_BEAM`、跳过阴影 pass、在 `AfterTranslucentBlocks` 水体后四桶提交，光影包开启时自动应用 `0.34F` 外晕 / `0.50F` 核心缩放。完整 API 见[统一数学驱动高级 VFX](https://github.com/Mxpea/kubecurios/blob/master/docs/wiki/Scripting-API.md#统一数学驱动高级-vfx150-起)。
+
 ## 外观资产格式
 
 - **盔甲式 `.armorAppearance(part, equipmentAssetId)`** 使用原版盔甲几何和 UV。交付 `equipment/<id>.json` 和 `textures/entity/equipment/<layer>/<id>.png`，按目标部位和实体提供 JSON 引用的层。参数传装备资源 ID。复用现有装备资源时确认其 ID 即可。
 - **挂件式 `.itemAppearance(...)`** 通过 Curios 渲染层使用饰品的普通物品模型，以 `fixed` 显示上下文挂到人形骨骼。自定义立体挂件可交付 Blockbench 导出的 **Java Block/Item JSON** 和 PNG，放进 `models/item/` 与 `textures/`。核对 `items/<id>.json` 到模型、贴图的引用，包括 KubeJS 生成的物品定义。需要背包图标和佩戴模型分别显示时，可由物品定义按 `display_context` 为 `fixed` 选模型，同时检查物品展示框等使用相同上下文的场景。
-- `.bbmodel`、`.blend`、`.glb`／`.gltf`、GeckoLib `.geo.json` 均不能直接交给这两个接口。若用户提供的是编辑源文件，确认由谁导出上述游戏资源。OBJ 需经 NeoForge 的物品模型加载器及物品定义引用，佩戴效果目前未实测，按当前目标版本验证后再承诺。
+- `.bbmodel`、`.blend`、GeckoLib `.geo.json` 均不能直接交给 `.armorAppearance` 或 `.itemAppearance`。静态 **`.glb`**（glTF 2.0，硬上限 `10,000` 三角面、无骨骼动画/蒙皮）自 1.5.0 起已可交给 `.curioVfx(...)` / `CuriosVfx` 的 `glb` 图层（放在 `kubejs/assets/<namespace>/models/vfx/`），但仍不能直接用于 `.armorAppearance` 或 `.itemAppearance`。OBJ 需经 NeoForge 的物品模型加载器及物品定义引用，佩戴效果目前未实测，按当前目标版本验证后再承诺。
 - **同一饰品的多个挂件**：确认目标构建提供六参数 `.itemAppearance(anchor, modelId, x, y, z, scale)` 后，每个模型各写一条。`modelId` 指向自己的 `items/<path>.json`，不需要注册对应物品。模型只覆盖佩戴画面，不用为此改背包物品定义。五参数接口仍只保留最后一次声明的本体挂件，并可与显式模型并用。交付前分别核对每个挂点、模型 ID、缩放、偏移以及 `fixed` 变换。
 - 文件放在 `kubejs/assets/<namespace>/`，贴图引用核对大小写，`.texture('moonforge:item/ward_ring')` 省略扩展名。两种佩戴外观仅影响人形第三人称显示。Builder 和命名效果改动需重启，单改客户端资源可重载资源。
 

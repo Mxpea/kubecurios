@@ -1,6 +1,7 @@
 package com.aurelith.kubecurios.client;
 
 import com.aurelith.kubecurios.KubeCurios;
+import com.aurelith.kubecurios.client.vfx.CurioBoneVfxRenderer;
 import com.aurelith.kubecurios.curio.CurioBuilder;
 import com.aurelith.kubecurios.visual.CurioItemAppearance;
 import com.mojang.blaze3d.vertex.PoseStack;
@@ -37,7 +38,8 @@ public final class CurioItemRenderer implements ICurioRenderer {
     @SubscribeEvent
     public static void register(FMLClientSetupEvent event) {
         event.enqueueWork(() -> BuiltInRegistries.ITEM.forEach(item -> {
-            if (item instanceof CurioBuilder.ScriptedCurioItem curio && !curio.itemAppearances().isEmpty()) {
+            if (item instanceof CurioBuilder.ScriptedCurioItem curio
+                    && (!curio.itemAppearances().isEmpty() || !curio.curioVfxAttachments().isEmpty())) {
                 ICurioRenderer.register(item, () -> new CurioItemRenderer(curio));
             }
         }));
@@ -55,6 +57,9 @@ public final class CurioItemRenderer implements ICurioRenderer {
         }
         for (var appearance : item.itemAppearances()) {
             renderAppearance(appearance, stack, wearer, humanoid, pose, collector, light, state.outlineColor, context);
+        }
+        if (!item.curioVfxAttachments().isEmpty()) {
+            CurioBoneVfxRenderer.render(item, stack, slot, humanoid, pose, collector);
         }
     }
 

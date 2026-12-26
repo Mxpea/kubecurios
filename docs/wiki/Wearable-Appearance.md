@@ -90,6 +90,18 @@ StartupEvents.registry('item', event => {
 
 各模型可通过 `display.fixed` 独立微调朝向。指定模型只在佩戴渲染时使用，不改变背包、手持或展示框里的饰品本体外观。多个挂件位置重叠时，分别调整偏移。这里的骨骼是佩戴者的原版人形部位，不会加载模型文件自带的骨骼动画。
 
+## 佩戴数学特效与 3D 挂件（1.5.0 起）
+
+除原版盔甲层与物品模型挂件外，1.5.0 起还可在饰品 Builder 上使用 `.curioVfx(vfx => { ... })` 将数学公式驱动的几何光环、相位滞后星轨拖尾、PNG 符文、历史运动丝带与静态 `.glb` 外部 3D 模型直接绑定到人形骨骼（`origin` / `head` / `body` / `left_arm` / `right_arm` / `left_leg` / `right_leg`）。
+
+- **零额外同步发包**：客户端直接从 Curios 已同步的装备槽读取声明式特效，遵循 `slot.visible()`、`slot.cosmetic()` 与功能槽启用状态。
+- **骨骼坐标系**：经过 `180°` X 轴翻转后，`offset` 为米制单位（`+Y` 朝上、`-Z` 朝后），例如头顶略偏后的光环可用 `offset: [0, 0.74, -0.40]`。
+- **共面 PNG 图层**：`quad` 默认朝向与 XOY 平面垂直关系一致；需要与水平光环共面时设置 `rot: [-90, 0, 0]`。
+- **静态 `.glb` 模型**：放入 `kubejs/assets/<namespace>/models/vfx/`，单模型硬上限 `10,000` 三角面，支持节点层级与内嵌 PNG 贴图；不包含骨骼动画/蒙皮。注意 `.glb` 仅支持 `.curioVfx(...)` 与 `CuriosVfx`，仍不能交给 `.armorAppearance` 或 `.itemAppearance`。
+- **水体排序与光影兼容**：世界内佩戴特效延后至 `RenderLevelStageEvent.AfterTranslucentBlocks` 统一按不透明 → 半透明 → 叠加发光 → 穿墙四桶提交（GUI 预览仍即时绘制），并自动跳过 Iris 阴影 Pass；启用光影包时自动降低外晕与自发光核亮度以防 Bloom 过曝。
+
+完整参数与表达式语法见[统一数学驱动高级 VFX](Scripting-API.md#统一数学驱动高级-vfx150-起)。
+
 ## 显示规则和排错
 
 - 两种外观都支持 Curios 外观栏。外观栏里的物品优先用于显示，不提供功能属性；关闭功能格的显示或停用功能格后，该格的功能物品不会渲染。
