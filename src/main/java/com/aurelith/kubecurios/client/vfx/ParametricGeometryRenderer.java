@@ -7,6 +7,7 @@ import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import com.mojang.math.Axis;
 import java.util.List;
+import java.util.function.IntFunction;
 import net.minecraft.world.phys.Vec3;
 import org.jetbrains.annotations.Nullable;
 import org.joml.Matrix4f;
@@ -82,17 +83,14 @@ public final class ParametricGeometryRenderer {
 
     public static void renderLayers(List<VfxSpec.GeometryLayer> layers, PoseStack pose, VfxPipelines.SubmitSink sink,
                                     VfxExpr.EvalContext ctx, float fade, Vec3 camWorldPos, Vec3 anchorWorldPos,
-                                    @Nullable TrailBuffer trailBuffer, @Nullable Quaternionf camRot) {
+                                    @Nullable IntFunction<TrailBuffer> trailProvider, @Nullable Quaternionf camRot) {
         if (IrisCompat.isRenderingShadowPass() || fade <= 0.002F) {
             return;
         }
         double baseT = ctx.t;
-        for (var layer : layers) {
-            ctx.t = baseT;
-            ctx.u = 0.0;
-            ctx.theta = 0.0;
-            ctx.lag = 0.0;
-            ctx.i = 0.0;
+        for (int layerIdx = 0; layerIdx < layers.size(); layerIdx++) {
+            var layer = layers.get(layerIdx);
+            resetPerVertex(ctx, baseT);
 
             var style = layer.style();
             float scale = (float) style.scale().eval(ctx);
@@ -101,8 +99,9 @@ public final class ParametricGeometryRenderer {
             if (baseAlpha <= 0.003F && style.alpha().isPerFrame()) continue;
 
             if (layer instanceof VfxSpec.Trail trail) {
-                if (trailBuffer != null && trailBuffer.size() >= 2) {
-                    renderWorldTrail(trail, trailBuffer, pose, sink, ctx, fade, camWorldPos, anchorWorldPos);
+                TrailBuffer buf = trailProvider != null ? trailProvider.apply(layerIdx) : null;
+                if (buf != null && buf.size() >= 2) {
+                    renderWorldTrail(trail, buf, pose, sink, ctx, fade, camWorldPos, anchorWorldPos);
                 }
                 continue;
             }
@@ -123,35 +122,35 @@ public final class ParametricGeometryRenderer {
                     case VfxSpec.Ring ring -> {
                         float cx = camLocal.x, cy = camLocal.y, cz = camLocal.z;
                         sink.submit(pose, renderType, (transform, vc) -> {
-                            ctx.t = baseT;
+                            resetPerVertex(ctx, baseT);
                             renderRing(ring, transform, vc, ctx, fade, cx, cy, cz);
                         });
                     }
                     case VfxSpec.Polygon poly -> {
                         float cx = camLocal.x, cy = camLocal.y, cz = camLocal.z;
                         sink.submit(pose, renderType, (transform, vc) -> {
-                            ctx.t = baseT;
+                            resetPerVertex(ctx, baseT);
                             renderPolygon(poly, transform, vc, ctx, fade, cx, cy, cz);
                         });
                     }
                     case VfxSpec.Curve curve -> {
                         float cx = camLocal.x, cy = camLocal.y, cz = camLocal.z;
                         sink.submit(pose, renderType, (transform, vc) -> {
-                            ctx.t = baseT;
+                            resetPerVertex(ctx, baseT);
                             renderCurve(curve, transform, vc, ctx, fade, cx, cy, cz);
                         });
                     }
                     case VfxSpec.Dome dome -> {
                         float cx = camLocal.x, cy = camLocal.y, cz = camLocal.z;
                         sink.submit(pose, renderType, (transform, vc) -> {
-                            ctx.t = baseT;
+                            resetPerVertex(ctx, baseT);
                             renderDome(dome, transform, vc, ctx, fade, cx, cy, cz);
                         });
                     }
                     case VfxSpec.OrbitTrail orbit -> {
                         float cx = camLocal.x, cy = camLocal.y, cz = camLocal.z;
                         sink.submit(pose, renderType, (transform, vc) -> {
-                            ctx.t = baseT;
+                            resetPerVertex(ctx, baseT);
                             renderOrbitTrail(orbit, transform, vc, ctx, fade, cx, cy, cz);
                         });
                     }
@@ -163,7 +162,16 @@ public final class ParametricGeometryRenderer {
                 pose.popPose();
             }
         }
+        resetPerVertex(ctx, baseT);
+    }
+
+    private static void resetPerVertex(VfxExpr.EvalContext ctx, double baseT) {
         ctx.t = baseT;
+        ctx.u = 0.0;
+        ctx.theta = 0.0;
+        ctx.lag = 0.0;
+        ctx.i = 0.0;
+        ctx.count = 0.0;
     }
 
     private static Vector3f computeCamLocal(Matrix4f modelMat) {
@@ -173,6 +181,7 @@ public final class ParametricGeometryRenderer {
 
     private static void renderRing(VfxSpec.Ring ring, PoseStack.Pose pose, VertexConsumer vc,
                                    VfxExpr.EvalContext ctx, float fade, float camX, float camY, float camZ) {
+        resetPerVertex(ctx, ctx.t);
         var style = ring.style();
         int n = Math.clamp(ring.samples(), 3, VfxSpec.MAX_RING_SAMPLES);
         float radius = (float) ring.radius().eval(ctx);
@@ -207,6 +216,7 @@ public final class ParametricGeometryRenderer {
 
     private static void renderPolygon(VfxSpec.Polygon poly, PoseStack.Pose pose, VertexConsumer vc,
                                       VfxExpr.EvalContext ctx, float fade, float camX, float camY, float camZ) {
+        resetPerVertex(ctx, ctx.t);
         var style = poly.style();
         int points = poly.points();
         int step = poly.step();
@@ -231,6 +241,7 @@ public final class ParametricGeometryRenderer {
 
     private static void renderCurve(VfxSpec.Curve curve, PoseStack.Pose pose, VertexConsumer vc,
                                     VfxExpr.EvalContext ctx, float fade, float camX, float camY, float camZ) {
+        resetPerVertex(ctx, ctx.t);
         var style = curve.style();
         int n = Math.clamp(curve.samples(), 2, VfxSpec.MAX_CURVE_SAMPLES);
         float frameW = style.width().isPerFrame() ? (float) style.width().eval(ctx) : 0;
@@ -266,6 +277,7 @@ public final class ParametricGeometryRenderer {
 
     private static void renderDome(VfxSpec.Dome dome, PoseStack.Pose pose, VertexConsumer vc,
                                    VfxExpr.EvalContext ctx, float fade, float camX, float camY, float camZ) {
+        resetPerVertex(ctx, ctx.t);
         var style = dome.style();
         float r = (float) dome.radius().eval(ctx);
         float h = (float) dome.height().eval(ctx);
@@ -324,6 +336,7 @@ public final class ParametricGeometryRenderer {
 
     private static void renderOrbitTrail(VfxSpec.OrbitTrail orbit, PoseStack.Pose pose, VertexConsumer vc,
                                          VfxExpr.EvalContext ctx, float fade, float camX, float camY, float camZ) {
+        resetPerVertex(ctx, ctx.t);
         var style = orbit.style();
         int count = orbit.count();
         int samples = orbit.samples();
@@ -366,6 +379,7 @@ public final class ParametricGeometryRenderer {
 
     private static void renderWorldTrail(VfxSpec.Trail trail, TrailBuffer buf, PoseStack pose, VfxPipelines.SubmitSink sink,
                                          VfxExpr.EvalContext ctx, float fade, Vec3 camWorldPos, Vec3 anchorWorldPos) {
+        resetPerVertex(ctx, ctx.t);
         var style = trail.style();
         int n = Math.min(buf.size(), trail.length());
         if (n < 2) return;
@@ -373,7 +387,7 @@ public final class ParametricGeometryRenderer {
         final double baseT = ctx.t;
 
         sink.submit(pose, renderType, (transform, vc) -> {
-            ctx.t = baseT;
+            resetPerVertex(ctx, baseT);
             INV_MAT.set(transform.pose()).invert();
             INV_MAT.transformPosition(0.0F, 0.0F, 0.0F, CAM_LOCAL);
             for (int k = 0; k < n; k++) {
@@ -412,15 +426,33 @@ public final class ParametricGeometryRenderer {
         var renderType = style.emissive() ? VfxPipelines.additive(quad.texture()) : VfxPipelines.translucent(quad.texture());
         float half = size * 0.5F;
 
+        if ((quad.billboard() == VfxSpec.Billboard.FULL || quad.billboard() == VfxSpec.Billboard.Y) && camRot != null) {
+            Vector3f trans = pose.last().pose().getTranslation(new Vector3f());
+            Vector3f sc = pose.last().pose().getScale(new Vector3f());
+            PoseStack bbPose = new PoseStack();
+            bbPose.translate(trans.x, trans.y, trans.z);
+            if (quad.billboard() == VfxSpec.Billboard.FULL) {
+                bbPose.mulPose(camRot);
+            } else {
+                Vector3f back = new Vector3f(0.0F, 0.0F, 1.0F).rotate(camRot);
+                if (back.x * back.x + back.z * back.z <= 1.0e-6F) {
+                    back.set(0.0F, 1.0F, 0.0F).rotate(camRot);
+                }
+                float yaw = (float) Math.atan2(back.x, back.z);
+                bbPose.mulPose(Axis.YP.rotation(yaw));
+            }
+            if (spin != 0.0F) {
+                bbPose.mulPose(Axis.ZP.rotation(spin));
+            }
+            bbPose.scale(sc.x, sc.y, sc.z);
+            sink.submit(bbPose, renderType, (transform, vc) ->
+                    VfxQuadEmitter.emitQuad(transform, vc, -half, -half, 0, half, -half, 0, half, half, 0, -half, half, 0,
+                            argb, 0, 0, 1));
+            return;
+        }
+
         pose.pushPose();
         try {
-            if (quad.billboard() == VfxSpec.Billboard.FULL && camRot != null) {
-                pose.mulPose(camRot);
-            } else if (quad.billboard() == VfxSpec.Billboard.Y && camRot != null) {
-                Vector3f fwd = new Vector3f(0, 0, -1).rotate(camRot);
-                float yaw = (float) Math.atan2(fwd.x, fwd.z);
-                pose.mulPose(Axis.YP.rotation(yaw));
-            }
             if (spin != 0.0F) {
                 pose.mulPose(Axis.ZP.rotation(spin));
             }

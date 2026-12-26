@@ -28,6 +28,7 @@ var $VfxUpdatePayload = Java.loadClass('com.aurelith.kubecurios.visual.vfx.VfxPa
 var $VfxRemovePayload = Java.loadClass('com.aurelith.kubecurios.visual.vfx.VfxPayloads$RemoveVfxPayload')
 var $VfxPayloads = Java.loadClass('com.aurelith.kubecurios.visual.vfx.VfxPayloads')
 var $VfxGlbParser = Java.loadClass('com.aurelith.kubecurios.visual.vfx.GlbParser')
+var $VfxAttachmentBuilder = Java.loadClass('com.aurelith.kubecurios.visual.vfx.CurioVfxAttachment$Builder')
 var $VfxIdentifier = Java.loadClass('net.minecraft.resources.Identifier')
 var $VfxBlockPos = Java.loadClass('net.minecraft.core.BlockPos')
 var $VfxVec3 = Java.loadClass('net.minecraft.world.phys.Vec3')
@@ -205,6 +206,35 @@ ServerEvents.loaded(event => {
       scaleExpr: '1 + 0.1 * sin(t)'
     }) === 0, 'glb rotExpr alias should succeed')
 
+    // magicCircle *Expr aliases (radiusExpr, spinExpr, alphaExpr, hueExpr, spinSpeed, spin formula)
+    smokeCheck(CuriosVfx.magicCircle(level, origin, {
+      radiusExpr: '2 + 0.5 * sin(t)',
+      spinExpr: 't * 3',
+      alphaExpr: '0.75',
+      hueExpr: '0.4',
+      duration: 40
+    }) === 0, 'magicCircle *Expr aliases should succeed')
+    smokeCheck(CuriosVfx.magicCircle(level, origin, { spinSpeed: 0.75, duration: 40 }) === 0, 'magicCircle spinSpeed should succeed')
+    smokeCheck(CuriosVfx.magicCircle(level, origin, { spin: 't * 2', duration: 40 }) === 0, 'magicCircle string spin should succeed')
+    var mcAtt = new $VfxAttachmentBuilder().magicCircle({
+      radiusExpr: '2 + 0.5 * sin(t)',
+      spinExpr: 't * 3',
+      alphaExpr: '0.75',
+      hueExpr: '0.4'
+    }).build()
+    var mcLayers = mcAtt.get(0).layers()
+    smokeCheck(mcLayers.size() === 3, 'magicCircle should produce 3 layers')
+    var mcCtx = new $VfxEvalCtx()
+    mcCtx.t = Math.PI * 0.5
+    var mcExpectedR = 2.0 + 0.5 * Math.sin(mcCtx.t)
+    vfxApprox(mcLayers.get(0).radius().eval(mcCtx), mcExpectedR, 1e-6, 'magicCircle outer radiusExpr')
+    vfxApprox(mcLayers.get(1).radius().eval(mcCtx), mcExpectedR * 0.88, 1e-6, 'magicCircle mid radiusExpr')
+    vfxApprox(mcLayers.get(2).radius().eval(mcCtx), mcExpectedR * 0.52, 1e-6, 'magicCircle inner radiusExpr')
+    vfxApprox(mcLayers.get(0).spin().eval(mcCtx), mcCtx.t * 3.0, 1e-6, 'magicCircle outer spinExpr')
+    vfxApprox(mcLayers.get(1).spin().eval(mcCtx), -mcCtx.t * 3.0 * 1.4, 1e-6, 'magicCircle inner spinExpr')
+    vfxApprox(mcLayers.get(0).style().alpha().eval(mcCtx), 0.75, 1e-6, 'magicCircle alphaExpr')
+    vfxApprox(mcLayers.get(0).style().hue().eval(mcCtx), 0.4, 1e-6, 'magicCircle hueExpr')
+
     // End-to-end ctx.vfx() check via onHit on a zombie wearing kubecurios_smoke:vfx_halo
     var vfxAttacker = $VfxEntityType.ZOMBIE.create(level, $VfxSpawnReason.COMMAND)
     var vfxTarget = $VfxEntityType.ZOMBIE.create(level, $VfxSpawnReason.COMMAND)
@@ -244,6 +274,11 @@ ServerEvents.loaded(event => {
     badMagic[0] = 0x00
     vfxExpectThrows(() => $VfxGlbParser.parse(badMagic), 'invalid GLB magic')
     vfxExpectThrows(() => $VfxGlbParser.parse(buildSyntheticGlb(10001, 0.0)), 'GLB > 10000 triangles')
+
+    var hierarchyParsed = $VfxGlbParser.parse($VfxGlbParser.buildSyntheticHierarchyGlbNoScenesForTest(2.0, 1.5))
+    smokeCheck(hierarchyParsed.triangleCount() === 1, 'GLB hierarchy without scenes duplicated triangles: ' + hierarchyParsed.triangleCount())
+    smokeCheck(hierarchyParsed.primitives().size() === 1, 'GLB hierarchy without scenes duplicated primitives: ' + hierarchyParsed.primitives().size())
+    vfxApprox(hierarchyParsed.primitives().get(0).positions()[0], 3.5, 1e-5, 'GLB hierarchy without scenes combined translation X')
 
     console.info('[KubeCurios vfx] PASS: VfxExpr, StreamCodec round-trip, CurioVfx guards, GlbParser and curioVfx attachment')
   } catch (err) {

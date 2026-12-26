@@ -15,6 +15,7 @@ import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.function.IntFunction;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.renderer.MultiBufferSource;
@@ -57,7 +58,7 @@ public final class CurioVfxClient {
             VfxExpr.EvalContext evalCtx,
             Vec3 camPos,
             Vec3 wearerPos,
-            @Nullable ParametricGeometryRenderer.TrailBuffer trailBuf,
+            @Nullable IntFunction<ParametricGeometryRenderer.TrailBuffer> trailProvider,
             Quaternionf camRot
     ) {}
 
@@ -69,8 +70,15 @@ public final class CurioVfxClient {
 
     public static void queueBoneVfx(List<VfxSpec.GeometryLayer> layers, Matrix4f modelMatrix,
                                     VfxExpr.EvalContext evalCtx, Vec3 camPos, Vec3 wearerPos,
-                                    @Nullable ParametricGeometryRenderer.TrailBuffer trailBuf, Quaternionf camRot) {
-        QUEUED_BONE_VFX.add(new QueuedBoneVfx(layers, modelMatrix, evalCtx, camPos, wearerPos, trailBuf, camRot));
+                                    @Nullable IntFunction<ParametricGeometryRenderer.TrailBuffer> trailProvider,
+                                    Quaternionf camRot) {
+        QUEUED_BONE_VFX.add(new QueuedBoneVfx(layers, modelMatrix, evalCtx, camPos, wearerPos, trailProvider, camRot));
+    }
+
+    private static boolean inLevelRender;
+
+    public static boolean isInLevelRender() {
+        return inLevelRender;
     }
 
     private static @Nullable ClientLevel currentWorld;
@@ -91,7 +99,7 @@ public final class CurioVfxClient {
         final Map<String, Double> targetUniforms = new HashMap<>();
         float lerpRatePerSec;
         Vec3 lastPos;
-        final @Nullable ParametricGeometryRenderer.TrailBuffer trailBuffer;
+        final @Nullable Map<Integer, ParametricGeometryRenderer.TrailBuffer> trailBuffers;
         final @Nullable TerrainFieldRenderer.Cache terrainCache;
         final VfxExpr.EvalContext evalCtx = new VfxExpr.EvalContext();
 
@@ -106,9 +114,17 @@ public final class CurioVfxClient {
             this.lastPos = p.anchor().position();
             this.currentUniforms.putAll(p.initialUniforms());
             this.targetUniforms.putAll(p.initialUniforms());
-            boolean needsTrail = p.spec() instanceof VfxSpec.Geometry g
-                    && g.layers().stream().anyMatch(l -> l instanceof VfxSpec.Trail);
-            this.trailBuffer = needsTrail ? new ParametricGeometryRenderer.TrailBuffer() : null;
+            Map<Integer, ParametricGeometryRenderer.TrailBuffer> trails = null;
+            if (p.spec() instanceof VfxSpec.Geometry g) {
+                var layers = g.layers();
+                for (int i = 0; i < layers.size(); i++) {
+                    if (layers.get(i) instanceof VfxSpec.Trail) {
+                        if (trails == null) trails = new HashMap<>();
+                        trails.put(i, new ParametricGeometryRenderer.TrailBuffer());
+                    }
+                }
+            }
+            this.trailBuffers = trails;
             this.terrainCache = p.spec() instanceof VfxSpec.TerrainField ? new TerrainFieldRenderer.Cache() : null;
         }
 
@@ -219,14 +235,14 @@ public final class CurioVfxClient {
                 if (vfx.id != null) BY_ID.remove(vfx.id, vfx);
                 continue;
             }
-            if (vfx.trailBuffer != null && vfx.spec instanceof VfxSpec.Geometry g) {
+            if (vfx.trailBuffers != null && vfx.spec instanceof VfxSpec.Geometry g) {
                 Vec3 pos = vfx.resolvePos(level, 1.0F);
-                float minSpeed = 0.02F;
-                for (var l : g.layers()) {
-                    if (l instanceof VfxSpec.Trail t) {
-                        minSpeed = t.minSpeed();
-                        vfx.trailBuffer.sample(pos.x, pos.y, pos.z, t.length(), minSpeed);
-                        break;
+                var layers = g.layers();
+                for (var entry : vfx.trailBuffers.entrySet()) {
+                    if (layers.get(entry.getKey()) instanceof VfxSpec.Trail t) {
+                        Vec3 off = t.style().offset();
+                        entry.getValue().sample(pos.x + off.x, pos.y + off.y, pos.z + off.z,
+                                t.length(), t.minSpeed());
                     }
                 }
             }
@@ -246,6 +262,7 @@ public final class CurioVfxClient {
             ACTIVE.clear();
             BY_ID.clear();
             QUEUED_BONE_VFX.clear();
+            inLevelRender = false;
             tick = 0;
             lastFrameNanos = 0;
             currentWorld = level;
@@ -258,6 +275,7 @@ public final class CurioVfxClient {
         var level = event.getLevel();
         useWorld(level);
         QUEUED_BONE_VFX.clear();
+        inLevelRender = !IrisCompat.isRenderingShadowPass();
         if (ACTIVE.isEmpty() || IrisCompat.isRenderingShadowPass()) {
             event.getRenderState().setRenderData(RENDER_KEY, null);
             return;
@@ -296,87 +314,89 @@ public final class CurioVfxClient {
 
     @SubscribeEvent
     public static void onAfterTranslucentBlocks(RenderLevelStageEvent.AfterTranslucentBlocks event) {
-        if (IrisCompat.isRenderingShadowPass()) {
-            QUEUED_BONE_VFX.clear();
-            return;
-        }
-        var batch = event.getLevelRenderState().getRenderData(RENDER_KEY);
-        boolean hasWorld = batch != null && !batch.frames().isEmpty();
-        boolean hasBone = !QUEUED_BONE_VFX.isEmpty();
-        if (!hasWorld && !hasBone) return;
-        var level = Minecraft.getInstance().level;
-        if (level == null) {
-            QUEUED_BONE_VFX.clear();
-            return;
-        }
+        try {
+            if (IrisCompat.isRenderingShadowPass()) {
+                return;
+            }
+            var batch = event.getLevelRenderState().getRenderData(RENDER_KEY);
+            boolean hasWorld = batch != null && !batch.frames().isEmpty();
+            boolean hasBone = !QUEUED_BONE_VFX.isEmpty();
+            if (!hasWorld && !hasBone) return;
+            var level = Minecraft.getInstance().level;
+            if (level == null) return;
 
-        List<List<DrawCall>> buckets = List.of(
-                new ArrayList<>(), new ArrayList<>(), new ArrayList<>(), new ArrayList<>());
-        VfxPipelines.SubmitSink sink = (p, rt, renderer) ->
-                buckets.get(VfxPipelines.bucketOf(rt)).add(new DrawCall(p.last().copy(), rt, renderer));
+            List<List<DrawCall>> buckets = List.of(
+                    new ArrayList<>(), new ArrayList<>(), new ArrayList<>(), new ArrayList<>());
+            VfxPipelines.SubmitSink sink = (p, rt, renderer) ->
+                    buckets.get(VfxPipelines.bucketOf(rt)).add(new DrawCall(p.last().copy(), rt, renderer));
 
-        var pose = event.getPoseStack();
-        if (hasWorld) {
-            Vec3 camPos = batch.camPos();
-            for (var frame : batch.frames()) {
-                var vfx = frame.vfx();
-                var evalCtx = vfx.evalCtx;
-                populateEvalContext(evalCtx, vfx, frame, batch.worldTime(), batch.partialTick());
+            var pose = event.getPoseStack();
+            if (hasWorld) {
+                Vec3 camPos = batch.camPos();
+                for (var frame : batch.frames()) {
+                    var vfx = frame.vfx();
+                    var evalCtx = vfx.evalCtx;
+                    populateEvalContext(evalCtx, vfx, frame, batch.worldTime(), batch.partialTick());
 
-                switch (vfx.spec) {
-                    case VfxSpec.Geometry geom -> {
-                        pose.pushPose();
-                        try {
-                            pose.translate(frame.pos().x - camPos.x, frame.pos().y - camPos.y, frame.pos().z - camPos.z);
-                            ParametricGeometryRenderer.renderLayers(
-                                    geom.layers(), pose, sink, evalCtx, frame.fade(),
-                                    camPos, frame.pos(), vfx.trailBuffer, batch.camRot());
-                        } finally {
-                            pose.popPose();
+                    switch (vfx.spec) {
+                        case VfxSpec.Geometry geom -> {
+                            pose.pushPose();
+                            try {
+                                pose.translate(frame.pos().x - camPos.x, frame.pos().y - camPos.y, frame.pos().z - camPos.z);
+                                IntFunction<ParametricGeometryRenderer.TrailBuffer> trailProvider =
+                                        vfx.trailBuffers == null ? null : vfx.trailBuffers::get;
+                                ParametricGeometryRenderer.renderLayers(
+                                        geom.layers(), pose, sink, evalCtx, frame.fade(),
+                                        camPos, frame.pos(), trailProvider, batch.camRot());
+                            } finally {
+                                pose.popPose();
+                            }
                         }
-                    }
-                    case VfxSpec.BoxOutline box -> {
-                        float a = (float) Math.clamp(box.alpha().eval(evalCtx), 0.0, 1.0) * frame.fade();
-                        BoxOutlineRenderer.render(box, pose, sink, camPos, a);
-                    }
-                    case VfxSpec.TerrainField field -> {
-                        if (vfx.terrainCache != null) {
-                            float prog = Math.clamp(frame.ageTicks() / Math.max(1.0F, vfx.durationTicks), 0.0F, 1.0F);
-                            TerrainFieldRenderer.render(level, field, vfx.terrainCache, frame.pos(), camPos,
-                                    pose, sink, evalCtx, frame.fade(), prog);
+                        case VfxSpec.BoxOutline box -> {
+                            float a = (float) Math.clamp(box.alpha().eval(evalCtx), 0.0, 1.0) * frame.fade();
+                            BoxOutlineRenderer.render(box, pose, sink, camPos, a);
+                        }
+                        case VfxSpec.TerrainField field -> {
+                            if (vfx.terrainCache != null) {
+                                float prog = Math.clamp(frame.ageTicks() / Math.max(1.0F, vfx.durationTicks), 0.0F, 1.0F);
+                                TerrainFieldRenderer.render(level, field, vfx.terrainCache, frame.pos(), camPos,
+                                        pose, sink, evalCtx, frame.fade(), prog);
+                            }
                         }
                     }
                 }
             }
-        }
 
-        if (hasBone) {
-            for (var q : QUEUED_BONE_VFX) {
-                pose.pushPose();
-                try {
-                    pose.mulPose(q.modelMatrix());
-                    ParametricGeometryRenderer.renderLayers(
-                            q.layers(), pose, sink, q.evalCtx(), 1.0F,
-                            q.camPos(), q.wearerPos(), q.trailBuf(), q.camRot());
-                } finally {
-                    pose.popPose();
+            if (hasBone) {
+                for (var q : QUEUED_BONE_VFX) {
+                    pose.pushPose();
+                    try {
+                        pose.mulPose(q.modelMatrix());
+                        ParametricGeometryRenderer.renderLayers(
+                                q.layers(), pose, sink, q.evalCtx(), 1.0F,
+                                q.camPos(), q.wearerPos(), q.trailProvider(), q.camRot());
+                    } finally {
+                        pose.popPose();
+                    }
                 }
             }
-            QUEUED_BONE_VFX.clear();
-        }
 
-        MultiBufferSource.BufferSource bufferSource = Minecraft.getInstance().renderBuffers().bufferSource();
-        for (int b = 0; b < buckets.size(); b++) {
-            var calls = buckets.get(b);
-            if (calls.isEmpty()) continue;
-            var usedTypes = new java.util.LinkedHashSet<RenderType>();
-            for (var dc : calls) {
-                usedTypes.add(dc.renderType());
-                dc.renderer().render(dc.pose(), bufferSource.getBuffer(dc.renderType()));
+            MultiBufferSource.BufferSource bufferSource = Minecraft.getInstance().renderBuffers().bufferSource();
+            for (int b = 0; b < buckets.size(); b++) {
+                var calls = buckets.get(b);
+                if (calls.isEmpty()) continue;
+                var usedTypes = new java.util.LinkedHashSet<RenderType>();
+                for (var dc : calls) {
+                    usedTypes.add(dc.renderType());
+                    dc.renderer().render(dc.pose(), bufferSource.getBuffer(dc.renderType()));
+                }
+                for (var rt : usedTypes) {
+                    bufferSource.endBatch(rt);
+                }
             }
-            for (var rt : usedTypes) {
-                bufferSource.endBatch(rt);
-            }
+        } finally {
+            inLevelRender = false;
+            QUEUED_BONE_VFX.clear();
         }
     }
 

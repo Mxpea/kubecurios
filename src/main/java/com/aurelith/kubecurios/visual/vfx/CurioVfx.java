@@ -396,29 +396,113 @@ public final class CurioVfx {
     // -------------------------------------------------------------------------
 
     static VfxSpec.Geometry buildMagicCircleSpec(Map<String, ?> opts) {
-        double radius = numberOr(opts, "radius", 2.0);
         int color = colorOr(opts, "color", 0x66CCFF);
         int coreColor = colorOr(opts, "coreColor", 0xFFFFFF);
-        double spinSpeed = numberOr(opts, "spin", 0.5);
         int points = Math.clamp(intOr(opts, "points", 6), 3, VfxSpec.MAX_POLYGON_POINTS);
         int step = Math.clamp(intOr(opts, "step", points >= 5 ? 2 : 1), 1, points - 1);
-        double width = numberOr(opts, "width", 0.06);
         Vec3 offset = vec3Or(opts, "offset", new Vec3(0, 0.05, 0));
         Vec3 rot = vec3Or(opts, "rot", Vec3.ZERO);
-        VfxExpr alpha = VfxExpr.fromObject(opts.get("alpha"), 1.0);
-        VfxExpr hue = VfxExpr.fromObject(opts.get("hue"), -1.0);
+        VfxExpr scale = VfxExpr.fromObject(opt(opts, "scaleExpr", "scale"), 1.0);
+        VfxExpr alpha = VfxExpr.fromObject(opt(opts, "alphaExpr", "alpha"), 1.0);
+        VfxExpr hue = VfxExpr.fromObject(opt(opts, "hueExpr", "hue"), -1.0);
+        VfxExpr colorMix = VfxExpr.fromObject(opt(opts, "colorMixExpr", "colorMix"), 0.0);
+        boolean emissive = boolOr(opts, "emissive", true);
 
-        var outerStyle = new VfxSpec.LayerStyle(offset, rot, VfxExpr.ONE, alpha,
-                VfxExpr.ofConstant(width), color, coreColor, hue, VfxExpr.ZERO, true);
-        var innerStyle = new VfxSpec.LayerStyle(offset, rot, VfxExpr.ONE, alpha,
-                VfxExpr.ofConstant(width * 0.75), color, coreColor, hue, VfxExpr.ZERO, true);
+        VfxExpr outerW = VfxExpr.fromObject(opt(opts, "widthExpr", "width"), 0.06);
+        VfxExpr innerW = outerW.isConstant()
+                ? VfxExpr.ofConstant(outerW.constantValue() * 0.75)
+                : VfxExpr.compile("(" + outerW.source() + ") * 0.75");
+
+        Object rawRadius = opt(opts, "radiusExpr", "radius");
+        VfxExpr outerR;
+        VfxExpr midR;
+        VfxExpr innerR;
+        if (rawRadius instanceof CharSequence cs) {
+            String src = cs.toString().strip();
+            outerR = VfxExpr.compile(src);
+            midR = VfxExpr.compile("(" + src + ") * 0.88");
+            innerR = VfxExpr.compile("(" + src + ") * 0.52");
+        } else if (rawRadius instanceof VfxExpr expr) {
+            if (expr.isConstant()) {
+                double rv = expr.constantValue();
+                outerR = VfxExpr.ofConstant(rv);
+                midR = VfxExpr.ofConstant(rv * 0.88);
+                innerR = VfxExpr.ofConstant(rv * 0.52);
+            } else {
+                String src = expr.toString().strip();
+                outerR = expr;
+                midR = VfxExpr.compile("(" + src + ") * 0.88");
+                innerR = VfxExpr.compile("(" + src + ") * 0.52");
+            }
+        } else {
+            double radius = numberOr(opts, "radius", 2.0);
+            outerR = VfxExpr.ofConstant(radius);
+            midR = VfxExpr.ofConstant(radius * 0.88);
+            innerR = VfxExpr.ofConstant(radius * 0.52);
+        }
+
+        VfxExpr outerSpin;
+        VfxExpr innerSpin;
+        Object rawSpinExpr = Wrapper.unwrapped(opts.get("spinExpr"));
+        if (rawSpinExpr != null) {
+            if (rawSpinExpr instanceof Number n) {
+                double v = n.doubleValue();
+                if (!Double.isFinite(v)) {
+                    throw new IllegalArgumentException("VFX numeric value must be finite");
+                }
+                outerSpin = VfxExpr.ofConstant(v);
+                innerSpin = VfxExpr.ofConstant(-v * 1.4);
+            } else if (rawSpinExpr instanceof CharSequence cs) {
+                String src = cs.toString().strip();
+                outerSpin = VfxExpr.compile(src);
+                innerSpin = VfxExpr.compile("-(" + src + ") * 1.4");
+            } else if (rawSpinExpr instanceof VfxExpr expr) {
+                if (expr.isConstant()) {
+                    double v = expr.constantValue();
+                    outerSpin = VfxExpr.ofConstant(v);
+                    innerSpin = VfxExpr.ofConstant(-v * 1.4);
+                } else {
+                    String src = expr.toString().strip();
+                    outerSpin = expr;
+                    innerSpin = VfxExpr.compile("-(" + src + ") * 1.4");
+                }
+            } else {
+                throw new IllegalArgumentException("Expected number or math expression string for spinExpr");
+            }
+        } else {
+            Object rawSpin = opt(opts, "spinSpeed", "spin");
+            if (rawSpin instanceof CharSequence cs) {
+                String src = cs.toString().strip();
+                outerSpin = VfxExpr.compile(src);
+                innerSpin = VfxExpr.compile("-(" + src + ") * 1.4");
+            } else if (rawSpin instanceof VfxExpr expr) {
+                if (expr.isConstant()) {
+                    double v = expr.constantValue();
+                    outerSpin = VfxExpr.ofConstant(v);
+                    innerSpin = VfxExpr.ofConstant(-v * 1.4);
+                } else {
+                    String src = expr.toString().strip();
+                    outerSpin = expr;
+                    innerSpin = VfxExpr.compile("-(" + src + ") * 1.4");
+                }
+            } else {
+                double spinSpeed = rawSpin instanceof Number n ? n.doubleValue() : 0.5;
+                if (!Double.isFinite(spinSpeed)) {
+                    throw new IllegalArgumentException("VFX numeric value must be finite");
+                }
+                outerSpin = VfxExpr.compile("t * " + spinSpeed);
+                innerSpin = VfxExpr.compile("-t * " + (spinSpeed * 1.4));
+            }
+        }
+
+        var outerStyle = new VfxSpec.LayerStyle(offset, rot, scale, alpha,
+                outerW, color, coreColor, hue, colorMix, emissive);
+        var innerStyle = new VfxSpec.LayerStyle(offset, rot, scale, alpha,
+                innerW, color, coreColor, hue, colorMix, emissive);
         var layers = List.<VfxSpec.GeometryLayer>of(
-                new VfxSpec.Ring(outerStyle, VfxExpr.ofConstant(radius), VfxExpr.compile("t * " + spinSpeed),
-                        0.0F, (float) Math.TAU, 64),
-                new VfxSpec.Polygon(innerStyle, points, step, VfxExpr.ofConstant(radius * 0.88),
-                        VfxExpr.compile("-t * " + (spinSpeed * 1.4))),
-                new VfxSpec.Ring(innerStyle, VfxExpr.ofConstant(radius * 0.52), VfxExpr.ZERO,
-                        0.0F, (float) Math.TAU, 48));
+                new VfxSpec.Ring(outerStyle, outerR, outerSpin, 0.0F, (float) Math.TAU, 64),
+                new VfxSpec.Polygon(innerStyle, points, step, midR, innerSpin),
+                new VfxSpec.Ring(innerStyle, innerR, VfxExpr.ZERO, 0.0F, (float) Math.TAU, 48));
         return new VfxSpec.Geometry(layers);
     }
 

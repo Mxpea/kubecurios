@@ -7,14 +7,17 @@ import com.aurelith.kubecurios.visual.vfx.VfxExpr;
 import com.aurelith.kubecurios.visual.vfx.VfxSpec;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.math.Axis;
+import java.util.HashMap;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.IntFunction;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.model.HumanoidModel;
 import net.minecraft.client.model.geom.ModelPart;
 import net.minecraft.client.renderer.SubmitNodeCollector;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.NumericTag;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.phys.Vec3;
@@ -33,7 +36,7 @@ public final class CurioBoneVfxRenderer {
     private static final VfxExpr.EvalContext EVAL_CTX = new VfxExpr.EvalContext();
     private static final Map<TrailKey, ParametricGeometryRenderer.TrailBuffer> TRAILS = new ConcurrentHashMap<>();
 
-    private record TrailKey(int entityId, String slot, int slotIndex, int attachmentIndex) {}
+    private record TrailKey(int entityId, String slot, int slotIndex, int attachmentIndex, int layerIndex) {}
 
     private CurioBoneVfxRenderer() {}
 
@@ -67,6 +70,7 @@ public final class CurioBoneVfxRenderer {
 
         populateWearerContext(EVAL_CTX, wearer, tSec, worldTime, camPos, tag);
         var tmpBone = new Vector3f();
+        var tmpTrail = new Vector3f();
         Vec3 wearerMid = wearer.position().add(0, wearer.getBbHeight() * 0.5, 0);
 
         for (int idx = 0; idx < attachments.size(); idx++) {
@@ -89,30 +93,32 @@ public final class CurioBoneVfxRenderer {
                 double distSq = (tmpBone.x - relX) * (tmpBone.x - relX)
                         + (tmpBone.y - relY) * (tmpBone.y - relY)
                         + (tmpBone.z - relZ) * (tmpBone.z - relZ);
-                boolean inWorld = mc.screen == null && distSq <= 16.0 * 16.0;
-
-                ParametricGeometryRenderer.TrailBuffer trailBuf = null;
-                for (var layer : att.layers()) {
-                    if (layer instanceof VfxSpec.Trail t) {
-                        var key = new TrailKey(wearer.getId(), slot.identifier(), slot.index(), idx);
-                        trailBuf = TRAILS.computeIfAbsent(key, ignored -> new ParametricGeometryRenderer.TrailBuffer());
-                        // Skip GUI preview / off-world renders whose pose origin is far from wearer.
-                        if (distSq <= 16.0 * 16.0) {
-                            trailBuf.sample(tmpBone.x + camPos.x, tmpBone.y + camPos.y, tmpBone.z + camPos.z,
-                                    t.length(), t.minSpeed());
-                        }
-                        break;
-                    }
-                }
+                boolean inWorld = CurioVfxClient.isInLevelRender() && mc.screen == null && distSq <= 16.0 * 16.0;
 
                 if (inWorld) {
+                    Map<Integer, ParametricGeometryRenderer.TrailBuffer> trailMap = null;
+                    var layers = att.layers();
+                    for (int layerIdx = 0; layerIdx < layers.size(); layerIdx++) {
+                        if (layers.get(layerIdx) instanceof VfxSpec.Trail t) {
+                            var key = new TrailKey(wearer.getId(), slot.identifier(), slot.index(), idx, layerIdx);
+                            var buf = TRAILS.computeIfAbsent(key, ignored -> new ParametricGeometryRenderer.TrailBuffer());
+                            Vec3 off = t.style().offset();
+                            pose.last().pose().transformPosition((float) off.x, (float) off.y, (float) off.z, tmpTrail);
+                            buf.sample(tmpTrail.x + camPos.x, tmpTrail.y + camPos.y, tmpTrail.z + camPos.z,
+                                    t.length(), t.minSpeed());
+                            if (trailMap == null) trailMap = new HashMap<>();
+                            trailMap.put(layerIdx, buf);
+                        }
+                    }
+                    IntFunction<ParametricGeometryRenderer.TrailBuffer> trailProvider =
+                            trailMap == null ? null : trailMap::get;
                     CurioVfxClient.queueBoneVfx(
                             att.layers(), new Matrix4f(pose.last().pose()),
-                            EVAL_CTX.snapshot(), camPos, wearerMid, trailBuf, camRot);
+                            EVAL_CTX.snapshot(), camPos, wearerMid, trailProvider, camRot);
                 } else {
                     ParametricGeometryRenderer.renderLayers(
                             att.layers(), pose, collector::submitCustomGeometry, EVAL_CTX.snapshot(), 1.0F,
-                            camPos, wearerMid, trailBuf, camRot);
+                            camPos, wearerMid, null, camRot);
                 }
             } finally {
                 pose.popPose();
@@ -150,10 +156,7 @@ public final class CurioBoneVfxRenderer {
         ctx.swing = wearer.getAttackAnim(0.0F);
         ctx.camDist = wearer.position().distanceTo(camPos);
         if (customData != null) {
-            ctx.itemData = (k, fb) -> {
-                if (!customData.contains(k)) return fb;
-                return customData.getDoubleOr(k, customData.getIntOr(k, (int) fb));
-            };
+            ctx.itemData = (k, fb) -> customData.get(k) instanceof NumericTag num ? num.doubleValue() : fb;
         }
     }
 }

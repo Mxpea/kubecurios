@@ -176,9 +176,23 @@ public final class GlbParser {
                     }
                 }
             } else {
+                boolean[] isChild = new boolean[nodes.size()];
                 for (int i = 0; i < nodes.size(); i++) {
-                    walkNode(i, new Matrix4f(), nodes, meshes, accessors, bufferViews, binBuf,
-                            materials, textures, imageToPngIdx, primitives, triCounter, warnings, 0);
+                    JsonArray children = arrayOrNull(nodes.get(i).getAsJsonObject(), "children");
+                    if (children != null) {
+                        for (JsonElement child : children) {
+                            int childIdx = child.getAsInt();
+                            if (childIdx >= 0 && childIdx < isChild.length) {
+                                isChild[childIdx] = true;
+                            }
+                        }
+                    }
+                }
+                for (int i = 0; i < nodes.size(); i++) {
+                    if (!isChild[i]) {
+                        walkNode(i, new Matrix4f(), nodes, meshes, accessors, bufferViews, binBuf,
+                                materials, textures, imageToPngIdx, primitives, triCounter, warnings, 0);
+                    }
                 }
             }
         } else if (meshes != null) {
@@ -524,6 +538,59 @@ public final class GlbParser {
                 + "\"materials\":[{\"pbrMetallicRoughness\":{\"baseColorFactor\":[1.0,0.5,0.25,1.0]}}],"
                 + "\"meshes\":[{\"primitives\":[{\"attributes\":{\"POSITION\":0,\"NORMAL\":1,\"TEXCOORD_0\":2},"
                 + "\"indices\":3,\"material\":0}]}],"
+                + "\"bufferViews\":["
+                + "{\"buffer\":0,\"byteOffset\":0,\"byteLength\":" + posBytes + "},"
+                + "{\"buffer\":0,\"byteOffset\":" + posBytes + ",\"byteLength\":" + normBytes + "},"
+                + "{\"buffer\":0,\"byteOffset\":" + (posBytes + normBytes) + ",\"byteLength\":" + uvBytes + "},"
+                + "{\"buffer\":0,\"byteOffset\":" + (posBytes + normBytes + uvBytes) + ",\"byteLength\":" + idxBytes + "}],"
+                + "\"accessors\":["
+                + "{\"bufferView\":0,\"componentType\":5126,\"count\":" + vertCount + ",\"type\":\"VEC3\"},"
+                + "{\"bufferView\":1,\"componentType\":5126,\"count\":" + vertCount + ",\"type\":\"VEC3\"},"
+                + "{\"bufferView\":2,\"componentType\":5126,\"count\":" + vertCount + ",\"type\":\"VEC2\"},"
+                + "{\"bufferView\":3,\"componentType\":5123,\"count\":" + vertCount + ",\"type\":\"SCALAR\"}],"
+                + "\"buffers\":[{\"byteLength\":" + rawBinLen + "}]}";
+        byte[] rawJson = json.getBytes(StandardCharsets.UTF_8);
+        int paddedJsonLen = (rawJson.length + 3) & ~3;
+        byte[] jsonBytes = java.util.Arrays.copyOf(rawJson, paddedJsonLen);
+        for (int i = rawJson.length; i < paddedJsonLen; i++) {
+            jsonBytes[i] = ' ';
+        }
+        byte[] binArr = bin.array();
+        int totalLen = 12 + 8 + jsonBytes.length + 8 + binArr.length;
+        ByteBuffer glb = ByteBuffer.allocate(totalLen).order(ByteOrder.LITTLE_ENDIAN);
+        glb.putInt(GLB_MAGIC).putInt(2).putInt(totalLen);
+        glb.putInt(jsonBytes.length).putInt(CHUNK_JSON).put(jsonBytes);
+        glb.putInt(binArr.length).putInt(CHUNK_BIN).put(binArr);
+        return glb.array();
+    }
+
+    /** Generates a minimal GLB with parent-child nodes and NO scenes array for root-deduplication tests. */
+    public static byte[] buildSyntheticHierarchyGlbNoScenesForTest(float parentTranslateX, float childTranslateX) {
+        int vertCount = 3;
+        int posBytes = vertCount * 12;
+        int normBytes = vertCount * 12;
+        int uvBytes = vertCount * 8;
+        int idxBytes = vertCount * 2;
+        int rawBinLen = posBytes + normBytes + uvBytes + idxBytes;
+        int paddedBinLen = (rawBinLen + 3) & ~3;
+        ByteBuffer bin = ByteBuffer.allocate(paddedBinLen).order(ByteOrder.LITTLE_ENDIAN);
+        bin.putFloat(0.0F).putFloat(0.0F).putFloat(0.0F);
+        bin.putFloat(1.0F).putFloat(0.0F).putFloat(0.0F);
+        bin.putFloat(0.0F).putFloat(1.0F).putFloat(0.0F);
+        for (int n = 0; n < vertCount; n++) {
+            bin.putFloat(0.0F).putFloat(0.0F).putFloat(1.0F);
+        }
+        bin.putFloat(0.0F).putFloat(0.0F);
+        bin.putFloat(1.0F).putFloat(0.0F);
+        bin.putFloat(0.0F).putFloat(1.0F);
+        for (int k = 0; k < vertCount; k++) {
+            bin.putShort((short) k);
+        }
+        String json = "{\"asset\":{\"version\":\"2.0\"},"
+                + "\"nodes\":["
+                + "{\"translation\":[" + parentTranslateX + ",0.0,0.0],\"children\":[1]},"
+                + "{\"mesh\":0,\"translation\":[" + childTranslateX + ",0.0,0.0]}],"
+                + "\"meshes\":[{\"primitives\":[{\"attributes\":{\"POSITION\":0,\"NORMAL\":1,\"TEXCOORD_0\":2},\"indices\":3}]}],"
                 + "\"bufferViews\":["
                 + "{\"buffer\":0,\"byteOffset\":0,\"byteLength\":" + posBytes + "},"
                 + "{\"buffer\":0,\"byteOffset\":" + posBytes + ",\"byteLength\":" + normBytes + "},"

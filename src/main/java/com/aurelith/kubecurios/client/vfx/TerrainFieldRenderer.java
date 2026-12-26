@@ -76,12 +76,19 @@ public final class TerrainFieldRenderer {
                 if (y < level.getMinY() || y >= level.getMaxY()) continue;
                 for (int dx = -rx; dx <= rx; dx++) {
                     for (int dz = -rx; dz <= rx; dz++) {
-                        double horizDist = Math.hypot(dx, dz);
-                        double fullDist = Math.sqrt(dx * dx + dy * dy + dz * dz);
-                        if (spec.bounds().shape() == VfxSpec.FieldShape.SPHERE) {
-                            if (fullDist > maxR + 1.0) continue;
-                        } else if (horizDist > maxR + 1.5 && Math.abs(dx) > maxR + 1.0 && Math.abs(dz) > maxR + 1.0) {
-                            continue;
+                        switch (spec.bounds().shape()) {
+                            case SPHERE -> {
+                                double rPad = maxR + 1.0;
+                                if (dx * dx + dy * dy + dz * dz > rPad * rPad) continue;
+                            }
+                            case CIRCLE, SECTOR -> {
+                                double rPad = maxR + 1.5;
+                                if (dx * dx + dz * dz > rPad * rPad) continue;
+                            }
+                            case DIAMOND -> {
+                                if (Math.abs(dx) + Math.abs(dz) > maxR + 2.0) continue;
+                            }
+                            case BOX -> {}
                         }
                         mutable.set(bpOrigin.getX() + dx, y, bpOrigin.getZ() + dz);
                         BlockState state = level.getBlockState(mutable);
@@ -193,32 +200,57 @@ public final class TerrainFieldRenderer {
             }
 
             if (visual.wallHeight() > 0.05F && bounds.shape() != VfxSpec.FieldShape.SPHERE) {
-                float wallR = isWave ? waveRadius : frameR;
-                emitCurtain(transform, vc, origin, camX, camY, camZ, wallR, visual.wallHeight(),
-                        bounds.shape(), yawRad, halfArcRad, visual.edgeColor(), visual.fillAlpha() * fieldAlpha * 0.7F);
+                emitCurtain(transform, vc, origin, camX, camY, camZ, bounds, ctx, perFrameR, frameR,
+                        isWave, progress01, yawRad, halfArcRad, visual.wallHeight(),
+                        visual.edgeColor(), visual.fillAlpha() * fieldAlpha * 0.7F);
             }
+            ctx.theta = 0.0;
         });
 
         // Target highlighting (blocks + entities) capped by highlight.maxBlocks.
         spec.highlight().ifPresent(hl -> {
-            float hlRadius = isWave ? waveRadius : frameR;
+            float broadR = (isWave ? bounds.maxRadius() * 1.2F * progress01 : bounds.maxRadius() * 1.2F) + 1.0F;
             for (BlockPos bp : cache.matchedBlocks) {
-                double d = Math.hypot(bp.getX() + 0.5 - origin.x, bp.getZ() + 0.5 - origin.z);
-                if (d <= hlRadius && cache.spawnedHighlights.add(bp)) {
+                if (isPointInside(bounds, origin, bp.getX() + 0.5, bp.getY() + 0.5, bp.getZ() + 0.5,
+                        ctx, isWave, progress01, perFrameR, frameR, yawRad, halfArcRad)
+                        && cache.spawnedHighlights.add(bp)) {
                     CurioVfxClient.spawnLocalBoxHighlight(bp, hl.color(), hl.durationTicks(), hl.throughWalls());
                 }
             }
             if (hl.entities() != VfxSpec.EntityFilter.NONE) {
-                AABB search = new AABB(origin, origin).inflate(hlRadius + 1.0);
+                AABB search = new AABB(origin, origin).inflate(broadR);
                 for (Entity e : level.getEntities((Entity) null, search, ent -> matchesEntity(ent, hl.entities()))) {
-                    double d = Math.hypot(e.getX() - origin.x, e.getZ() - origin.z);
-                    if (d <= hlRadius) {
+                    if (isPointInside(bounds, origin, e.getX(), e.getY() + e.getBbHeight() * 0.5, e.getZ(),
+                            ctx, isWave, progress01, perFrameR, frameR, yawRad, halfArcRad)) {
                         BoxOutlineRenderer.renderSingleBox(pose, sink, e.getBoundingBox(), camPos,
                                 hl.color(), 0xFFFFFF, 0.03F, 0.08F, hl.throughWalls(), fieldAlpha);
                     }
                 }
             }
+            ctx.theta = 0.0;
         });
+    }
+
+    private static boolean isPointInside(VfxSpec.FieldBounds bounds, Vec3 origin,
+                                         double px, double py, double pz,
+                                         VfxExpr.EvalContext ctx, boolean isWave, float progress01,
+                                         boolean perFrameR, float frameR, float yawRad, float halfArcRad) {
+        double dx = px - origin.x;
+        double dy = py - origin.y;
+        double dz = pz - origin.z;
+        float theta = (float) Math.atan2(dz, dx);
+        if (bounds.shape() == VfxSpec.FieldShape.SECTOR && !inSector(theta, yawRad, halfArcRad)) {
+            return false;
+        }
+        float baseR = perFrameR ? frameR : evalRadius(bounds.radiusExpr(), ctx, theta, bounds.maxRadius());
+        float rLim = isWave ? baseR * progress01 : baseR;
+        double d = switch (bounds.shape()) {
+            case SPHERE -> Math.sqrt(dx * dx + dy * dy + dz * dz);
+            case DIAMOND -> Math.abs(dx) + Math.abs(dz);
+            case BOX -> Math.max(Math.abs(dx), Math.abs(dz));
+            case CIRCLE, SECTOR -> Math.hypot(dx, dz);
+        };
+        return d <= rLim;
     }
 
     private static boolean matchesEntity(Entity ent, VfxSpec.EntityFilter filter) {
@@ -273,36 +305,86 @@ public final class TerrainFieldRenderer {
 
     private static void emitFaceBorder(PoseStack.Pose pose, VertexConsumer vc, ExposedFace f,
                                        float camX, float camY, float camZ, float width, int color, float alpha) {
-        if (f.normal() != Direction.UP) return;
-        float x0 = f.bx() - camX, y = f.by() + 1.0F + NORMAL_OFFSET - camY, z0 = f.bz() - camZ;
-        float x1 = x0 + 1, z1 = z0 + 1;
-        VfxQuadEmitter.emitGlowSegment(pose, vc, x0, y, z0, x1, y, z0, 0, 0, 0, width, width, color, color, 0xFFFFFF, alpha, alpha);
-        VfxQuadEmitter.emitGlowSegment(pose, vc, x1, y, z0, x1, y, z1, 0, 0, 0, width, width, color, color, 0xFFFFFF, alpha, alpha);
-        VfxQuadEmitter.emitGlowSegment(pose, vc, x1, y, z1, x0, y, z1, 0, 0, 0, width, width, color, color, 0xFFFFFF, alpha, alpha);
-        VfxQuadEmitter.emitGlowSegment(pose, vc, x0, y, z1, x0, y, z0, 0, 0, 0, width, width, color, color, 0xFFFFFF, alpha, alpha);
+        float x0 = f.bx() - camX, y0 = f.by() - camY, z0 = f.bz() - camZ;
+        float x1 = x0 + 1, y1 = y0 + 1, z1 = z0 + 1;
+        float o = NORMAL_OFFSET;
+        switch (f.normal()) {
+            case UP -> emitLoop(pose, vc, x0, y1 + o, z1, x1, y1 + o, z1, x1, y1 + o, z0, x0, y1 + o, z0, width, color, alpha);
+            case DOWN -> emitLoop(pose, vc, x0, y0 - o, z0, x1, y0 - o, z0, x1, y0 - o, z1, x0, y0 - o, z1, width, color, alpha);
+            case NORTH -> emitLoop(pose, vc, x0, y0, z0 - o, x0, y1, z0 - o, x1, y1, z0 - o, x1, y0, z0 - o, width, color, alpha);
+            case SOUTH -> emitLoop(pose, vc, x1, y0, z1 + o, x1, y1, z1 + o, x0, y1, z1 + o, x0, y0, z1 + o, width, color, alpha);
+            case WEST -> emitLoop(pose, vc, x0 - o, y0, z1, x0 - o, y1, z1, x0 - o, y1, z0, x0 - o, y0, z0, width, color, alpha);
+            case EAST -> emitLoop(pose, vc, x1 + o, y0, z0, x1 + o, y1, z0, x1 + o, y1, z1, x1 + o, y0, z1, width, color, alpha);
+        }
+    }
+
+    private static void emitLoop(PoseStack.Pose pose, VertexConsumer vc,
+                                 float ax, float ay, float az, float bx, float by, float bz,
+                                 float cx, float cy, float cz, float dx, float dy, float dz,
+                                 float width, int color, float alpha) {
+        VfxQuadEmitter.emitGlowSegment(pose, vc, ax, ay, az, bx, by, bz, 0, 0, 0, width, width, color, color, 0xFFFFFF, alpha, alpha);
+        VfxQuadEmitter.emitGlowSegment(pose, vc, bx, by, bz, cx, cy, cz, 0, 0, 0, width, width, color, color, 0xFFFFFF, alpha, alpha);
+        VfxQuadEmitter.emitGlowSegment(pose, vc, cx, cy, cz, dx, dy, dz, 0, 0, 0, width, width, color, color, 0xFFFFFF, alpha, alpha);
+        VfxQuadEmitter.emitGlowSegment(pose, vc, dx, dy, dz, ax, ay, az, 0, 0, 0, width, width, color, color, 0xFFFFFF, alpha, alpha);
     }
 
     private static void emitCurtain(PoseStack.Pose pose, VertexConsumer vc, Vec3 origin,
-                                    float camX, float camY, float camZ, float radius, float height,
-                                    VfxSpec.FieldShape shape, float yawRad, float halfArcRad,
+                                    float camX, float camY, float camZ,
+                                    VfxSpec.FieldBounds bounds, VfxExpr.EvalContext ctx,
+                                    boolean perFrameR, float frameR, boolean isWave, float progress01,
+                                    float yawRad, float halfArcRad, float height,
                                     int color, float alpha) {
-        int segs = 48;
         int bottomArgb = VfxQuadEmitter.argb(color, alpha);
         int topArgb = VfxQuadEmitter.argb(color, 0.0F);
         float oy = (float) origin.y - camY;
         float ox = (float) origin.x - camX;
         float oz = (float) origin.z - camZ;
+        float scale = isWave ? progress01 : 1.0F;
+        var shape = bounds.shape();
+
+        if (shape == VfxSpec.FieldShape.DIAMOND) {
+            float r = (perFrameR ? frameR : evalRadius(bounds.radiusExpr(), ctx, 0.0F, bounds.maxRadius())) * scale;
+            if (r <= 0.001F) return;
+            emitCurtainQuad(pose, vc, ox + r, oz, ox, oz + r, oy, height, bottomArgb, topArgb);
+            emitCurtainQuad(pose, vc, ox, oz + r, ox - r, oz, oy, height, bottomArgb, topArgb);
+            emitCurtainQuad(pose, vc, ox - r, oz, ox, oz - r, oy, height, bottomArgb, topArgb);
+            emitCurtainQuad(pose, vc, ox, oz - r, ox + r, oz, oy, height, bottomArgb, topArgb);
+            ctx.theta = 0.0;
+            return;
+        }
+        if (shape == VfxSpec.FieldShape.BOX) {
+            float r = (perFrameR ? frameR : evalRadius(bounds.radiusExpr(), ctx, 0.0F, bounds.maxRadius())) * scale;
+            if (r <= 0.001F) return;
+            emitCurtainQuad(pose, vc, ox - r, oz - r, ox + r, oz - r, oy, height, bottomArgb, topArgb);
+            emitCurtainQuad(pose, vc, ox + r, oz - r, ox + r, oz + r, oy, height, bottomArgb, topArgb);
+            emitCurtainQuad(pose, vc, ox + r, oz + r, ox - r, oz + r, oy, height, bottomArgb, topArgb);
+            emitCurtainQuad(pose, vc, ox - r, oz + r, ox - r, oz - r, oy, height, bottomArgb, topArgb);
+            ctx.theta = 0.0;
+            return;
+        }
+
+        int segs = 48;
         for (int i = 0; i < segs; i++) {
             float a0 = shape == VfxSpec.FieldShape.SECTOR ? yawRad - halfArcRad + (2 * halfArcRad) * i / segs : (float) (i * Math.TAU / segs);
             float a1 = shape == VfxSpec.FieldShape.SECTOR ? yawRad - halfArcRad + (2 * halfArcRad) * (i + 1) / segs : (float) ((i + 1) * Math.TAU / segs);
-            float x0 = ox + (float) Math.cos(a0) * radius;
-            float z0 = oz + (float) Math.sin(a0) * radius;
-            float x1 = ox + (float) Math.cos(a1) * radius;
-            float z1 = oz + (float) Math.sin(a1) * radius;
-            VfxQuadEmitter.vertex(pose, vc, x0, oy, z0, 0, 0, bottomArgb, 0, 1, 0);
-            VfxQuadEmitter.vertex(pose, vc, x1, oy, z1, 1, 0, bottomArgb, 0, 1, 0);
-            VfxQuadEmitter.vertex(pose, vc, x1, oy + height, z1, 1, 1, topArgb, 0, 1, 0);
-            VfxQuadEmitter.vertex(pose, vc, x0, oy + height, z0, 0, 1, topArgb, 0, 1, 0);
+            float r0 = (perFrameR ? frameR : evalRadius(bounds.radiusExpr(), ctx, a0, bounds.maxRadius())) * scale;
+            float r1 = (perFrameR ? frameR : evalRadius(bounds.radiusExpr(), ctx, a1, bounds.maxRadius())) * scale;
+            if (r0 <= 0.001F && r1 <= 0.001F) continue;
+            float x0 = ox + (float) Math.cos(a0) * r0;
+            float z0 = oz + (float) Math.sin(a0) * r0;
+            float x1 = ox + (float) Math.cos(a1) * r1;
+            float z1 = oz + (float) Math.sin(a1) * r1;
+            emitCurtainQuad(pose, vc, x0, z0, x1, z1, oy, height, bottomArgb, topArgb);
         }
+        ctx.theta = 0.0;
+    }
+
+    private static void emitCurtainQuad(PoseStack.Pose pose, VertexConsumer vc,
+                                        float x0, float z0, float x1, float z1,
+                                        float oy, float height, int bottomArgb, int topArgb) {
+        VfxQuadEmitter.vertex(pose, vc, x0, oy, z0, 0, 0, bottomArgb, 0, 1, 0);
+        VfxQuadEmitter.vertex(pose, vc, x1, oy, z1, 1, 0, bottomArgb, 0, 1, 0);
+        VfxQuadEmitter.vertex(pose, vc, x1, oy + height, z1, 1, 1, topArgb, 0, 1, 0);
+        VfxQuadEmitter.vertex(pose, vc, x0, oy + height, z0, 0, 1, topArgb, 0, 1, 0);
     }
 }

@@ -70,16 +70,6 @@ public final class GlbModelLoader implements ResourceManagerReloadListener {
         boolean translucent = alpha01 < 0.995F || emissive;
 
         for (var prim : loaded.parsed().primitives()) {
-            Identifier texId = prim.textureIndex() >= 0 && prim.textureIndex() < loaded.textureIds().size()
-                    ? loaded.textureIds().get(prim.textureIndex())
-                    : VfxPipelines.WHITE_TEXTURE;
-            if (VfxPipelines.WHITE_TEXTURE.equals(texId)) {
-                VfxPipelines.ensureWhiteTexture();
-            }
-            var renderType = emissive
-                    ? VfxPipelines.additive(texId)
-                    : (translucent ? VfxPipelines.translucent(texId) : VfxPipelines.meshOpaque(texId));
-
             int factor = prim.baseColorArgb();
             float fr = ((factor >>> 16) & 0xFF) / 255.0F;
             float fg = ((factor >>> 8) & 0xFF) / 255.0F;
@@ -91,6 +81,17 @@ public final class GlbModelLoader implements ResourceManagerReloadListener {
             int a = Math.clamp(Math.round(alpha01 * fa * 255.0F), 0, 255);
             if (a <= 0) continue;
             int finalArgb = (a << 24) | (r << 16) | (g << 8) | b;
+
+            Identifier texId = prim.textureIndex() >= 0 && prim.textureIndex() < loaded.textureIds().size()
+                    ? loaded.textureIds().get(prim.textureIndex())
+                    : VfxPipelines.WHITE_TEXTURE;
+            if (VfxPipelines.WHITE_TEXTURE.equals(texId)) {
+                VfxPipelines.ensureWhiteTexture();
+            }
+            boolean primTranslucent = translucent || fa < 0.995F;
+            var renderType = emissive
+                    ? VfxPipelines.additive(texId)
+                    : (primTranslucent ? VfxPipelines.translucent(texId) : VfxPipelines.meshOpaque(texId));
 
             sink.submit(pose, renderType, (transform, vc) ->
                     emitPrimitive(transform, vc, prim, finalArgb));
