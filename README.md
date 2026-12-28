@@ -87,7 +87,7 @@ CuriosWhitelist.allow('kubecurios_smoke_ring', 'minecraft:amethyst_shard')
 
 ## 编译和自动验证
 
-向 `master` 推送时，GitHub Actions 会比较推送前后的 `gradle.properties`：若 `mod_version` 变更且构建通过，就创建 `vX.Y.Z` 标签，并将对应的 `kubecurios-X.Y.Z.jar` 附到 [GitHub Release](https://github.com/Mxpea/kubecurios/releases)。普通提交和 PR 只构建，不发布；已发布的版本不会被覆盖。
+向 `master` 推送时，GitHub Actions 会比较推送前后的 `gradle.properties`：若 `mod_version` 变更且构建通过，就创建 `vX.Y.Z` 标签，并将对应的 `kubecurios-X.Y.Z.jar` 附到 [GitHub Release](https://github.com/Mxpea/kubecurios/releases)。若 `mod_version` 未变更且对应 `vX.Y.Z` Release 已发布，Actions 会对比新构建 JAR 与 Release 中现有资产的条目内容（忽略 ZIP 时间戳与条目顺序）：若内容不同则自动覆盖更新 Release 资产（不移动标签）；若内容一致（例如仅修改文档或样例）则保持不变。PR 只构建，不发布或更新。
 
 需要补发时，在 Actions 的 **Build** 工作流里选择 `master` 并点击 **Run workflow**。留空 `version` 会构建当前提交；填写已有标签的版本号（如 `1.3.1`）则按标签对应的提交重新构建，标签必须在 `master` 历史中且与该提交的 `mod_version` 一致。
 

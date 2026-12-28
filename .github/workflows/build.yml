@@ -19,6 +19,7 @@ jobs:
     outputs:
       release_version: ${{ steps.version.outputs.release_version }}
       release_commit: ${{ steps.version.outputs.release_commit }}
+      release_mode: ${{ steps.version.outputs.release_mode }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -38,6 +39,7 @@ jobs:
           read_version() {
             sed -n 's/^mod_version=//p' | tr -d '\r'
           }
+          release_mode='publish'
 
           if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch && -n "$REQUESTED_VERSION" ]]; then
             if [[ ! "$REQUESTED_VERSION" =~ $stable_version ]]; then
@@ -64,7 +66,10 @@ jobs:
             fi
             previous=$(git show "$BEFORE:gradle.properties" | read_version)
             if [[ "$version" == "$previous" ]]; then
-              exit 0
+              if [[ ! "$version" =~ $stable_version ]]; then
+                exit 0
+              fi
+              release_mode='sync'
             fi
           fi
 
@@ -74,6 +79,7 @@ jobs:
           fi
           echo "release_version=$version" >> "$GITHUB_OUTPUT"
           echo "release_commit=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          echo "release_mode=$release_mode" >> "$GITHUB_OUTPUT"
 
       - name: Setup JDK 25
         uses: actions/setup-java@v4
@@ -123,15 +129,81 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ needs.build.outputs.release_version }}
           RELEASE_COMMIT: ${{ needs.build.outputs.release_commit }}
+          RELEASE_MODE: ${{ needs.build.outputs.release_mode }}
         run: |
           tag="v$VERSION"
           ref="refs/tags/$tag"
-          jar="dist/kubecurios-$VERSION.jar"
+          jar_name="kubecurios-$VERSION.jar"
+          jar="dist/$jar_name"
 
           releases=$(gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/releases?per_page=100")
-          existing=$(jq -c --arg tag "$tag" '.[][] | select(.tag_name == $tag)' <<< "$releases")
+          existing=$(jq -c --arg tag "$tag" '[.[][] | select(.tag_name == $tag)] | sort_by(.draft) | .[0] // empty' <<< "$releases")
+          is_published=false
           if [[ -n "$existing" ]] && [[ $(jq -r .draft <<< "$existing") == false ]]; then
-            echo "$tag is already published; leaving it unchanged."
+            is_published=true
+          fi
+
+          if [[ "$is_published" == true ]]; then
+            asset_id=$(jq -r --arg name "$jar_name" '(.assets // [])[] | select(.name == $name) | .id' <<< "$existing" | head -n 1)
+            if [[ -n "$asset_id" ]]; then
+              existing_jar=$(mktemp)
+              trap 'rm -f "$existing_jar"' EXIT
+              gh api -H 'Accept: application/octet-stream' "repos/$GITHUB_REPOSITORY/releases/assets/$asset_id" > "$existing_jar"
+
+              set +e
+              python3 - "$existing_jar" "$jar" << 'PY'
+          import hashlib, sys, zipfile
+
+          def jar_digest(path):
+              h = hashlib.sha256()
+              with zipfile.ZipFile(path, 'r') as zf:
+                  entries = sorted(
+                      (info for info in zf.infolist() if not info.is_dir()),
+                      key=lambda i: (i.filename, i.CRC, i.file_size),
+                  )
+                  for info in entries:
+                      h.update(info.filename.encode('utf-8'))
+                      h.update(b'\0')
+                      h.update(hashlib.sha256(zf.read(info)).digest())
+                      h.update(b'\n')
+              return h.hexdigest()
+
+          old_path, new_path = sys.argv[1], sys.argv[2]
+          new_digest = jar_digest(new_path)
+          try:
+              old_digest = jar_digest(old_path)
+          except zipfile.BadZipFile:
+              print(f"Existing asset is not a valid zip; treating as different. new={new_digest}")
+              sys.exit(10)
+
+          if old_digest == new_digest:
+              print(f"JAR contents are identical (digest={new_digest}).")
+              sys.exit(0)
+          print(f"JAR contents differ (old={old_digest}, new={new_digest}).")
+          sys.exit(10)
+          PY
+              cmp_status=$?
+              set -e
+
+              if [[ "$cmp_status" -eq 0 ]]; then
+                echo "$tag asset $jar_name is unchanged; leaving release as-is."
+                exit 0
+              fi
+              if [[ "$cmp_status" -ne 10 ]]; then
+                echo "::error::Failed to compare JAR contents (exit $cmp_status)."
+                exit "$cmp_status"
+              fi
+            else
+              echo "$tag has no $jar_name asset yet; uploading built JAR."
+            fi
+
+            gh release upload "$tag" "$jar" --repo "$GITHUB_REPOSITORY" --clobber
+            echo "Updated $jar_name on published release $tag."
+            exit 0
+          fi
+
+          if [[ "$RELEASE_MODE" == sync ]]; then
+            echo "No published release found for $tag; skipping asset sync."
             exit 0
           fi
 
